@@ -4,6 +4,8 @@
 
 一台服务器可以运行 main 分支 `compose.yaml` 指定的镜像。单个容器使用 SQLite，不需要 PostgreSQL 或 Redis。只有运行多个应用副本时才需要它们。见 [单实例与水平扩展部署](horizontal-scaling.zh-CN.md)。
 
+仓库内通过 `infra/env` 管理的本地 PostgreSQL 试用环境，见[本地部署手册](../infra/deploy/README.md)和[部署变量清单](../infra/deploy/VARIABLES.md)。
+
 ## 条件
 
 - Docker Engine 和 Docker Compose 插件。

@@ -6,43 +6,43 @@ map $http_upgrade $doca_connection_upgrade {
 map $http_origin $doca_lan_origin {
     default blocked;
     '' '';
-    http://192.168.10.93:39120 https://doca.cyds.com;
+    http://{{LAN_IP}}:{{LAN_PORT}} {{ORIGIN}};
 }
 
 server {
-    listen 80;
-    server_name doca.cyds.com;
-    return 302 https://doca.cyds.com$request_uri;
+    listen {{HTTP_PORT}};
+    server_name {{DOMAIN}};
+    return 302 {{ORIGIN}}$request_uri;
 }
 
 server {
-    listen 80;
-    server_name 192.168.10.93;
-    return 302 http://192.168.10.93:39120$request_uri;
+    listen {{HTTP_PORT}};
+    server_name {{LAN_IP}};
+    return 302 http://{{LAN_IP}}:{{LAN_PORT}}$request_uri;
 }
 
 server {
-    listen 39120;
+    listen {{LAN_PORT}};
     server_name 127.0.0.1 localhost;
-    return 302 https://doca.cyds.com$request_uri;
+    return 302 {{ORIGIN}}$request_uri;
 }
 
 server {
-    listen 39120;
-    server_name 192.168.10.93;
-    allow 192.168.10.0/23;
+    listen {{LAN_PORT}};
+    server_name {{LAN_IP}};
+    allow {{LAN_CIDR}};
     allow 127.0.0.1;
     deny all;
     client_max_body_size 500m;
 
     # Only this LAN address is mapped to the configured upstream origin.
-    if ($http_host != '192.168.10.93:39120') { return 421; }
+    if ($http_host != '{{LAN_IP}}:{{LAN_PORT}}') { return 421; }
     if ($doca_lan_origin = blocked) { return 403; }
 
     location / {
-        proxy_pass http://127.0.0.1:39121;
+        proxy_pass http://127.0.0.1:{{DOCKER_PORT}};
         proxy_http_version 1.1;
-        proxy_set_header Host doca.cyds.com;
+        proxy_set_header Host {{AUTHORITY}};
         proxy_set_header Origin $doca_lan_origin;
         proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -57,17 +57,17 @@ server {
 }
 
 server {
-    listen 443 ssl;
-    server_name doca.cyds.com;
-    ssl_certificate /etc/nginx/ssl/app_local-doca/doca.cyds.com_bundle.crt;
-    ssl_certificate_key /etc/nginx/ssl/app_local-doca/doca.cyds.com.key;
+    listen {{HTTPS_PORT}} ssl;
+    server_name {{DOMAIN}};
+    ssl_certificate {{TLS_CERTIFICATE}};
+    ssl_certificate_key {{TLS_CERTIFICATE_KEY}};
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 500m;
 
     location / {
-        proxy_pass http://127.0.0.1:39121;
+        proxy_pass http://127.0.0.1:{{DOCKER_PORT}};
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host {{HTTPS_HOST}};
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $remote_addr;
