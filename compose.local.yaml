@@ -6,6 +6,7 @@ services:
     environment:
       DOCA_DATABASE: postgres
       DOCA_DATABASE_URL: "${DOCA_DATABASE_URL:?Fill infra/env/local/password.env and use the local Makefile}"
+      DOCA_CREDENTIAL_MASTER_KEY: "${DOCA_CREDENTIAL_MASTER_KEY:?Set the persistent master key in infra/env/local/password.env and use the local Makefile}"
     ports: !override
       - "127.0.0.1:39121:39120"
     volumes: !override

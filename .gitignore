@@ -7,7 +7,7 @@
 .env.*
 !.env.example
 !.env.*.example
-/infra/env/local/password.env
+/infra/env/*/password.env
 *.db
 *.db-journal
 *.db-shm
