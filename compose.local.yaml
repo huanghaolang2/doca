@@ -1,0 +1,15 @@
+services:
+  doca:
+    image: ${DOCA_LOCAL_IMAGE:-docker.io/smartdoca/doca:0.3.8}
+    pull_policy: missing
+    network_mode: bridge
+    environment:
+      DOCA_DATABASE: postgres
+      DOCA_DATABASE_URL: "${DOCA_DATABASE_URL:?Fill infra/env/local/password.env and use the local Makefile}"
+    ports: !override
+      - "127.0.0.1:39121:39120"
+    volumes: !override
+      - doca_pg_data:/data
+
+volumes:
+  doca_pg_data:
