@@ -40,7 +40,7 @@ When sign-in methods change, the server checks every active user and administrat
 
 ## Identity providers
 
-- **OIDC SSO.** Standard discovery, for example Keycloak or authentik. `openid-client` 6.8.8, authorization code plus PKCE S256, state, nonce, ID token signature checks, and issuer, audience, and lifetime checks. Client authentication is `client_secret_post`. Private-key JWT, mTLS, and SAML are not supported. Plain OAuth 2 is not an OIDC configuration.
+- **OIDC SSO.** Standard discovery, for example Keycloak or authentik. `openid-client` 6.8.8, authorization code plus PKCE S256, state, nonce, ID token signature checks, and issuer, audience, and lifetime checks. Client authentication supports `client_secret_post` / `client_secret_basic` (when `credential_ref` is configured) and public PKCE `none` (when `credential_ref` is empty). Optional `protocol_config` (`requirePlatformAccess`, `syncAdmin`) enforces company UserInfo contract checks (`sub`, `user_id`, `name`, `platform_code`, `resource_codes`), requires at least one valid resource code, and optionally syncs `platform_admin` to `users.admin`. Private-key JWT, mTLS, and SAML are not supported. Plain OAuth 2 is not an OIDC configuration.
 - **Google.** Fixed discovery at `https://accounts.google.com`, scope `openid profile`, plus email when the source declares email.
 - **GitHub.** Authorization code plus PKCE S256 and `read:user`. The stable numeric id comes from `/user`. When email is declared, `user:email` reads the verified primary email.
 - **WeChat.** Website QR `snsapi_login`. Binding uses the OpenID under the app id. UnionID does not merge accounts. This is not an official-account page, a mini program, or a mobile app login.
@@ -53,8 +53,8 @@ Doca is an SSO client only. Acting as an OIDC provider, SAML, and global SSO log
 ## Deployment
 
 1. Register the application on each platform. Use the configured HTTP(S) `DOCA_ORIGIN`. The proxy keeps the configured Host.
-2. Under Platform settings, Service credentials, SSO, add a credential name and client secret, and set allowed custom SSO origins. The secret is stored in the database, takes effect when saved, and is not echoed.
-3. Add an identity provider: display name, issuer for OIDC only, client or app id, and the credential id. Leave it disabled, save, and copy the callback URL.
+2. Under Platform settings, Service credentials, SSO, add a credential name and client secret (optional for public PKCE OIDC clients), and set allowed custom SSO origins. The secret is stored in the database, takes effect when saved, and is not echoed.
+3. Add an identity provider: display name, issuer for OIDC only, client or app id, and the credential id (optional for OIDC `none` + PKCE). Leave it disabled, save, and copy the callback URL.
 4. Put that URL on the platform allowlist exactly: `https://doca.example.com/api/v1/auth/providers/<UUID>/callback`. Each provider has its own URL. An arbitrary return URL is not accepted.
 5. Configure the registration policy and enable the provider. Link or sign out from the profile page and test sign-in. Keep the original administrator method until that works.
 
@@ -94,7 +94,7 @@ The prefix is `/api/v1`. Writes must match Origin.
 | GET /admin/auth | Administrator | The three policies, revision, providers, readiness, callback URLs. No secrets |
 | GET/PUT /admin/accounts/policy | Administrator | Password, phone and email sign-in, password account type, and `forcedLoginMethod`. Saving checks that every active user keeps one usable method |
 | PUT /admin/auth/policy | Administrator | `{revision,local,sso,social}` with closed, auto, or approval |
-| POST /admin/auth/providers | Administrator | `{type,name,issuer,client_id,credential_ref,enabled,version:0}` |
+| POST /admin/auth/providers | Administrator | `{type,name,issuer,client_id,credential_ref,enabled,version:0}` (`credential_ref` optional for OIDC) |
 | PUT /admin/auth/providers/:id | Administrator | Same fields, current version. Immutable fields cannot change |
 | POST /auth/providers/:id/start | `{intent:"login"\|"link"\|"security"\|"replace"}` | Returns `{url}` and the flow cookie. link needs a recent verification |
 | GET /auth/providers/:id/callback | The provider | Exchanges and checks the identity, then redirects on this origin |

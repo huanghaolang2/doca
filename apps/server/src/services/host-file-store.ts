@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import {
   createStorage,
+  s3ObjectKey,
   storageConfigForProfile,
   type StorageRuntime,
 } from "../adapters/storage.js";
@@ -72,6 +73,7 @@ export function createHostFileStore(runtime: StorageRuntime) {
           await unlink(temporary).catch(() => {});
         }
       } else {
+        const cfg = storageConfigForProfile(runtime, { id: storeId });
         const client = new S3Client({
           region: c.region,
           endpoint: c.endpoint,
@@ -84,7 +86,7 @@ export function createHostFileStore(runtime: StorageRuntime) {
           await client.send(
             new PutObjectCommand({
               Bucket: c.bucket,
-              Key: key,
+              Key: s3ObjectKey(cfg, key),
               Body: bytes,
               ContentType: mime,
               ContentLength: bytes.length,

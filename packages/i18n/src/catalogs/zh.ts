@@ -2105,6 +2105,11 @@ export const zh = {
   "authAdmin.credentialName": "凭据名称",
   "authAdmin.credentialExample": "例如 company-sso",
   "authAdmin.credentialHelp": "对应下方“SSO Client Secret”中添加的凭据名称。",
+  "authAdmin.oidcCredentialOptionalHelp":
+    "使用 PKCE 无密钥模式（none）可留空；如身份源需要 client_secret，请填写下方“SSO Client Secret”中的凭据名称。",
+  "authAdmin.oidcRequirePlatformAccess":
+    "校验平台 UserInfo 契约与权限码（resource_codes）",
+  "authAdmin.oidcSyncAdmin": "将 platform_admin 权限码同步为 Doca 管理员",
   "authAdmin.oauthHelp":
     "用于支持授权码和 PKCE 的认证源；端点域名需加入下方“SSO Client Secret”中的允许来源。稳定身份字段不能使用邮箱或用户名。",
   "authAdmin.authorizationEndpoint": "授权端点",

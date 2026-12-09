@@ -26,7 +26,9 @@ let db: DB,
   badNonce: boolean,
   badIssuer: boolean,
   badSignature: boolean,
-  badUserInfo: boolean;
+  badUserInfo: boolean,
+  expectedSecret: string | null,
+  customUserInfo: Record<string, unknown> | null;
 const codes = new Map<string, { nonce: string; challenge: string }>();
 const cookieOf = (headers: Record<string, unknown>, name: string) =>
   [headers["set-cookie"]]
@@ -139,6 +141,8 @@ beforeEach(async () => {
   badIssuer = false;
   badSignature = false;
   badUserInfo = false;
+  expectedSecret = "server-only-secret";
+  customUserInfo = null;
   await createUser(
     db,
     { login: "admin", displayName: "管理员", password },
@@ -163,17 +167,28 @@ beforeEach(async () => {
             response_types_supported: ["code"],
             subject_types_supported: ["public"],
             id_token_signing_alg_values_supported: ["RS256"],
+            token_endpoint_auth_methods_supported: [
+              "client_secret_post",
+              "none",
+            ],
           });
         if (url.pathname === "/userinfo")
-          return Response.json({
-            sub: badUserInfo ? "different-person" : subject,
-            preferred_username: "alice.enterprise",
-          });
+          return Response.json(
+            customUserInfo ?? {
+              sub: badUserInfo ? "different-person" : subject,
+              preferred_username: "alice.enterprise",
+            },
+          );
         if (url.pathname === "/jwks") return Response.json({ keys: [jwk] });
         if (url.pathname === "/token") {
           const body = new URLSearchParams(String(init?.body));
           const flow = codes.get(body.get("code")!)!;
-          expect(body.get("client_secret")).toBe("server-only-secret");
+          if (expectedSecret === null) {
+            expect(body.has("client_secret")).toBe(false);
+            expect(
+              new Headers(init?.headers).get("authorization"),
+            ).toBeNull();
+          } else expect(body.get("client_secret")).toBe(expectedSecret);
           expect(
             createHash("sha256")
               .update(body.get("code_verifier")!)
@@ -967,4 +982,130 @@ it("does not reclaim reassigned field sources when editing unrelated SSO setting
     (await req("GET", "/admin/accounts/policy", admin)).json().fields.email
       .source,
   ).toBe("manual");
+});
+
+it("supports secretless OIDC PKCE clients without client_secret", async () => {
+  await policy("closed", "auto", "closed");
+  expect(
+    (
+      await req("POST", "/admin/auth/providers", admin, {
+        type: "github",
+        name: "GitHub",
+        issuer: "",
+        client_id: "gh-app",
+        credential_ref: "",
+        enabled: 1,
+        version: 0,
+      })
+    ).statusCode,
+  ).toBe(400);
+
+  const created = await req("POST", "/admin/auth/providers", admin, {
+    type: "oidc",
+    name: "Company OIDC",
+    issuer,
+    client_id: "doca",
+    credential_ref: "",
+    enabled: 1,
+    version: 0,
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  expect(created.json().ready).toBe(true);
+  const p = created.json<Provider>();
+  expect(
+    (await req("GET", "/auth/providers")).json().items.some((i: any) => i.id === p.id),
+  ).toBe(true);
+
+  expectedSecret = null;
+  const { flowCookie, callback } = await authorize(p);
+  expect(callback.statusCode).toBe(302);
+  expect(callback.headers.location).toBe(`${origin}/#/auth/complete`);
+  const done = await finishRegistration(flowCookie);
+  expect(done.statusCode, done.body).toBe(200);
+  expect(done.json().status).toBe("active");
+});
+
+it("enforces company OIDC UserInfo contract, resource_codes access, and platform_admin sync", async () => {
+  await policy("closed", "auto", "closed");
+  expectedSecret = null;
+  const created = await req("POST", "/admin/auth/providers", admin, {
+    type: "oidc",
+    name: "Company OIDC",
+    issuer,
+    client_id: "doca",
+    credential_ref: "",
+    protocol_config: JSON.stringify({
+      requirePlatformAccess: true,
+      syncAdmin: true,
+    }),
+    enabled: 1,
+    version: 0,
+  });
+  expect(created.statusCode, created.body).toBe(200);
+  const p = created.json<Provider>();
+
+  // Reject mismatched user_id
+  customUserInfo = {
+    sub: subject,
+    user_id: "other-id",
+    name: "Alice",
+    platform_code: "doca",
+    resource_codes: ["platform_account"],
+  };
+  let attempt = await authorize(p);
+  expect(attempt.callback.headers.location).toBe(`${origin}/#/auth/error`);
+
+  // Reject mismatched platform_code
+  customUserInfo = {
+    sub: subject,
+    user_id: subject,
+    name: "Alice",
+    platform_code: "other-platform",
+    resource_codes: ["platform_account"],
+  };
+  attempt = await authorize(p);
+  expect(attempt.callback.headers.location).toBe(`${origin}/#/auth/error`);
+
+  // Reject empty resource_codes at completion with 403
+  customUserInfo = {
+    sub: subject,
+    user_id: subject,
+    name: "Alice",
+    platform_code: "doca",
+    resource_codes: [],
+  };
+  attempt = await authorize(p);
+  expect(attempt.callback.headers.location).toBe(`${origin}/#/auth/complete`);
+  const denied = await req("POST", "/auth/complete", attempt.flowCookie);
+  expect(denied.statusCode).toBe(403);
+
+  // Grant platform_admin on first login -> auto-provisions without username/password prompt, admin: true
+  customUserInfo = {
+    sub: subject,
+    user_id: subject,
+    name: "Alice",
+    platform_code: "doca",
+    resource_codes: ["platform_admin"],
+  };
+  attempt = await authorize(p);
+  expect(attempt.callback.headers.location).toBe(`${origin}/#/auth/complete`);
+  const first = await req("POST", "/auth/complete", attempt.flowCookie);
+  expect(first.statusCode, first.body).toBe(200);
+  expect(first.json().status).toBe("active");
+  expect(first.json().user.display_name).toBe("Alice");
+  expect(first.json().user.admin).toBe(true);
+
+  // Downgrade to platform_account on subsequent login -> admin: false
+  customUserInfo = {
+    sub: subject,
+    user_id: subject,
+    name: "Alice",
+    platform_code: "doca",
+    resource_codes: ["platform_account"],
+  };
+  attempt = await authorize(p);
+  expect(attempt.callback.headers.location).toBe(`${origin}/#/auth/complete`);
+  const second = await req("POST", "/auth/complete", attempt.flowCookie);
+  expect(second.statusCode, second.body).toBe(200);
+  expect(second.json().user.admin).toBe(false);
 });

@@ -360,16 +360,74 @@ const names: Record<string, string> = {
                 />
               </label>
               <label>{t("authAdmin.credentialName")}<input
-                  required
-                  pattern="[a-zA-Z0-9_-]{1,64}"
+                  required={draft.type !== "oidc"}
+                  pattern={
+                    draft.type === "oidc"
+                      ? "([a-zA-Z0-9_-]{1,64})?"
+                      : "[a-zA-Z0-9_-]{1,64}"
+                  }
                   placeholder={t("authAdmin.credentialExample")}
                   value={draft.credential_ref}
                   onChange={(e) =>
                     setDraft({ ...draft, credential_ref: e.target.value })
                   }
                 />
-                <small>{t("authAdmin.credentialHelp")}</small>
+                <small>
+                  {draft.type === "oidc"
+                    ? t("authAdmin.oidcCredentialOptionalHelp")
+                    : t("authAdmin.credentialHelp")}
+                </small>
               </label>
+              {draft.type === "oidc" && (
+                <>
+                  <label className="auth-check">
+                    <input
+                      type="checkbox"
+                      disabled={!!draft.id}
+                      checked={
+                        !!JSON.parse(draft.protocol_config || "{}")
+                          .requirePlatformAccess
+                      }
+                      onChange={(e) => {
+                        const current = JSON.parse(
+                          draft.protocol_config || "{}",
+                        );
+                        setDraft({
+                          ...draft,
+                          protocol_config: JSON.stringify({
+                            ...current,
+                            requirePlatformAccess: e.target.checked,
+                            ...(e.target.checked ? {} : { syncAdmin: false }),
+                          }),
+                        });
+                      }}
+                    />
+                    <span>{t("authAdmin.oidcRequirePlatformAccess")}</span>
+                  </label>
+                  {!!JSON.parse(draft.protocol_config || "{}")
+                    .requirePlatformAccess && (
+                    <label className="auth-check">
+                      <input
+                        type="checkbox"
+                        disabled={!!draft.id}
+                        checked={
+                          !!JSON.parse(draft.protocol_config || "{}").syncAdmin
+                        }
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            protocol_config: JSON.stringify({
+                              ...JSON.parse(draft.protocol_config || "{}"),
+                              syncAdmin: e.target.checked,
+                            }),
+                          })
+                        }
+                      />
+                      <span>{t("authAdmin.oidcSyncAdmin")}</span>
+                    </label>
+                  )}
+                </>
+              )}
               {draft.type === "oauth2" && (
                 <>
                   <small>{t("authAdmin.oauthHelp")}</small>

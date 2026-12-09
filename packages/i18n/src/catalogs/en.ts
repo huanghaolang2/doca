@@ -2270,6 +2270,11 @@ export const en = {
   "authAdmin.credentialExample": "e.g. company-sso",
   "authAdmin.credentialHelp":
     "Use the credential name added under SSO Client Secret below.",
+  "authAdmin.oidcCredentialOptionalHelp":
+    "Leave blank for public PKCE clients (none); if your provider requires a client_secret, enter the credential name from SSO Client Secret below.",
+  "authAdmin.oidcRequirePlatformAccess":
+    "Verify platform UserInfo contract and resource_codes",
+  "authAdmin.oidcSyncAdmin": "Sync platform_admin resource code to Doca admin",
   "authAdmin.oauthHelp":
     "For providers supporting authorization code and PKCE. Add endpoint domains to the allowed origins under SSO Client Secret. Do not use email or username as the stable identity field.",
   "authAdmin.authorizationEndpoint": "Authorization endpoint",

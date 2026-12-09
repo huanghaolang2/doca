@@ -102,7 +102,7 @@ export function parseIdentityPolicy(input: any): IdentityPolicy {
 export type LoginMethodRuntime = {
   phoneReady: boolean;
   emailReady: boolean;
-  providerReady?: (credentialRef: string) => boolean;
+  providerReady?: (credentialRef: string, type?: string) => boolean;
 };
 
 /** Return the login methods that can actually authenticate this user now. */
@@ -133,6 +133,7 @@ export async function availableLoginMethods(
       .innerJoin("auth_providers as p", "p.id", "i.provider_id")
       .select([
         "i.provider_id",
+        "p.type",
         "p.enabled",
         "p.credential_ref",
       ])
@@ -168,7 +169,7 @@ export async function availableLoginMethods(
   for (const identity of identities)
     if (
       identity.enabled &&
-      runtime.providerReady?.(identity.credential_ref) !== false
+      runtime.providerReady?.(identity.credential_ref, identity.type) !== false
     )
       methods.push(`provider:${identity.provider_id}`);
   return methods;

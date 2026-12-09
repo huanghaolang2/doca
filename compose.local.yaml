@@ -5,11 +5,11 @@ services:
     network_mode: bridge
     environment:
       DOCA_DATABASE: postgres
-      DOCA_DATABASE_URL: "${DOCA_DATABASE_URL:?Fill infra/env/local/password.env and use the local Makefile}"
-      DOCA_CREDENTIAL_MASTER_KEY: "${DOCA_CREDENTIAL_MASTER_KEY:?Set the persistent master key in infra/env/local/password.env and use the local Makefile}"
-      DOCA_PORT: "${DOCA_PORT:?Set PORT in infra/env/local/doca.env and use the local Makefile}"
+      DOCA_DATABASE_URL: "${DOCA_DATABASE_URL:?Fill infra/env/local/password.local.env and use the deploy Makefile}"
+      DOCA_CREDENTIAL_MASTER_KEY: "${DOCA_CREDENTIAL_MASTER_KEY:?Set the persistent master key in infra/env/local/password.local.env and use the deploy Makefile}"
+      DOCA_PORT: "${DOCA_PORT:?Set PORT in infra/env/local/doca.local.env and use the deploy Makefile}"
     ports: !override
-      - "127.0.0.1:${DOCA_DOCKER_PORT:?Set DOCKER_PORT in infra/env/local/doca.env}:${DOCA_PORT}"
+      - "127.0.0.1:${DOCA_DOCKER_PORT:?Set DOCKER_PORT in infra/env/local/doca.local.env}:${DOCA_PORT}"
     healthcheck:
       test: ["CMD", "node", "-e", "require('node:http').get({host:'127.0.0.1',port:Number(process.env.DOCA_PORT),path:'/health',headers:{host:new URL(process.env.DOCA_ORIGIN).host}},r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>process.exitCode=1)"]
       interval: 30s
@@ -17,7 +17,7 @@ services:
       start_period: 20s
       retries: 3
     volumes: !override
-      - doca_pg_data:/data
+      - ${DOCA_DATA_VOLUME:-doca_pg_data}:/data
 
 volumes:
   doca_pg_data:

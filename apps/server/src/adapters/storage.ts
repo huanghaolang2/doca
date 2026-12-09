@@ -27,12 +27,17 @@ export interface StorageConfig {
   region: string;
   endpoint: string;
   forcePathStyle: boolean;
+  keyPrefix?: string;
   credentialRef: string;
   cdnDomain: string;
   root?: string;
   cdnKeyPairId?: string;
   cdnPrivateKey?: string;
 }
+export const s3ObjectKey = (
+  c: Pick<StorageConfig, "keyPrefix">,
+  key: string,
+) => (c.keyPrefix ? `${c.keyPrefix}/${key}` : key);
 export const storageDefaults: StorageConfig = {
   provider: "local",
   bucket: "",
@@ -90,6 +95,7 @@ export function storageConfigForProfile(
         region: c.region,
         endpoint: c.endpoint ?? "",
         forcePathStyle: c.forcePathStyle,
+        keyPrefix: c.keyPrefix,
         credentialRef: profile.id,
         cdnDomain: c.cdn?.domain ?? "",
         cdnKeyPairId: c.cdn?.keyPairId,
@@ -212,9 +218,10 @@ export function createStorage(runtime: StorageRuntime) {
       return;
     }
     const s3 = client(c);
+    const objectKey = s3ObjectKey(c, key);
     const metadata = {
       Bucket: c.bucket,
-      Key: key,
+      Key: objectKey,
       ContentType: mime,
       ContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
       CacheControl: "private, max-age=60",
@@ -241,7 +248,7 @@ export function createStorage(runtime: StorageRuntime) {
           const result = await s3.send(
             new UploadPartCommand({
               Bucket: c.bucket,
-              Key: key,
+              Key: objectKey,
               UploadId: uploadId,
               PartNumber,
               Body: body,
@@ -272,7 +279,7 @@ export function createStorage(runtime: StorageRuntime) {
         await s3.send(
           new CompleteMultipartUploadCommand({
             Bucket: c.bucket,
-            Key: key,
+            Key: objectKey,
             UploadId: uploadId,
             MultipartUpload: { Parts: parts },
           }),
@@ -284,7 +291,7 @@ export function createStorage(runtime: StorageRuntime) {
           .send(
             new AbortMultipartUploadCommand({
               Bucket: c.bucket,
-              Key: key,
+              Key: objectKey,
               UploadId: uploadId,
             }),
           )
@@ -310,7 +317,7 @@ export function createStorage(runtime: StorageRuntime) {
       const out = await s3.send(
         new GetObjectCommand({
           Bucket: c.bucket,
-          Key: key,
+          Key: s3ObjectKey(c, key),
           ...(range ? { Range: `bytes=${range.start}-${range.end}` } : {}),
         }),
       );
@@ -369,7 +376,7 @@ export function createStorage(runtime: StorageRuntime) {
           c,
           new PutObjectCommand({
             Bucket: c.bucket,
-            Key: key,
+            Key: s3ObjectKey(c, key),
             Body: data,
             ContentType: mime,
             ContentDisposition: `${mime === "image/webp" ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(filename)}`,
@@ -414,7 +421,10 @@ export function createStorage(runtime: StorageRuntime) {
       validateObjectKey(key);
       if (c.provider === "local") await unlink(path(c, key));
       else
-        await send(c, new DeleteObjectCommand({ Bucket: c.bucket, Key: key }));
+        await send(
+          c,
+          new DeleteObjectCommand({ Bucket: c.bucket, Key: s3ObjectKey(c, key) }),
+        );
     },
     cdnUrl(c: StorageConfig, key: string) {
       if (c.provider !== "s3" || !c.cdnDomain) return null;
@@ -425,7 +435,10 @@ export function createStorage(runtime: StorageRuntime) {
       )
         fail(503, "CDN 签名配置不可用");
       return getSignedUrl({
-        url: new URL(key, c.cdnDomain.replace(/\/$/, "") + "/").href,
+        url: new URL(
+          s3ObjectKey(c, key),
+          c.cdnDomain.replace(/\/$/, "") + "/",
+        ).href,
         keyPairId: (c.cdnKeyPairId ?? runtime.cdnKeyPairId)!,
         privateKey: (c.cdnPrivateKey ?? runtime.cdnPrivateKey)!,
         dateLessThan: new Date(

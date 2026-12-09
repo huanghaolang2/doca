@@ -154,4 +154,22 @@ describe("storage adapters", () => {
     await new Promise<void>(resolve => stream.once("close", resolve));
     expect(destroy).toHaveBeenCalled();
   });
+  it("prefixes S3 object keys with the configured environment keyPrefix", async () => {
+    const sent: any[] = [];
+    vi.spyOn(S3Client.prototype, "destroy").mockImplementation(() => {});
+    vi.spyOn(S3Client.prototype, "send").mockImplementation(async (cmd) => {
+      sent.push(cmd);
+      return { Body: Readable.from([Buffer.from("ok")]) } as never;
+    });
+    const prefixed = { ...config, keyPrefix: "local" };
+    const storage = createStorage(runtime);
+    await storage.put(prefixed, key, Buffer.from("ok"), "text/plain", "a.txt");
+    await storage.read(prefixed, key);
+    await storage.remove(prefixed, key);
+    expect(sent.map((c) => c.input.Key)).toEqual([
+      `local/${key}`,
+      `local/${key}`,
+      `local/${key}`,
+    ]);
+  });
 });

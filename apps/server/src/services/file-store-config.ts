@@ -57,6 +57,10 @@ const store = z.discriminatedUnion("provider", [
       region: z.string().regex(/^[a-zA-Z0-9-]{1,64}$/),
       endpoint: rootOrigin(["http:", "https:"]).optional(),
       forcePathStyle: z.boolean(),
+      keyPrefix: z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{1,64}(?:\/[a-zA-Z0-9_-]{1,64})*$/)
+        .optional(),
       credentials,
       cdn: cdn.optional(),
     })

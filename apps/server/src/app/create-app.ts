@@ -79,7 +79,10 @@ import {
 import { createContent } from "@core/workflows/resources.js";
 import type { DB } from "@db/index.js";
 import { transact } from "@db/transactions.js";
-import type { IdentityRuntime } from "../adapters/identity-providers.js";
+import {
+  isProviderReady,
+  type IdentityRuntime,
+} from "../adapters/identity-providers.js";
 import { type StorageRuntime } from "../adapters/storage.js";
 import { registerAssets } from "../routes/assets.js";
 import { registerBrowserClipper } from "../routes/browser-clipper.js";
@@ -340,10 +343,8 @@ export async function createApp(db: DB, options: CreateAppOptions) {
       ? await missingForcedLoginMethod(db, user.id, await identityPolicy(db), {
           phoneReady: runtime.messaging.phoneReady,
           emailReady: runtime.messaging.emailReady,
-          providerReady: (ref) =>
-            Object.hasOwn(runtime.identity.credentials, ref) &&
-            typeof runtime.identity.credentials[ref] === "string" &&
-            !!runtime.identity.credentials[ref],
+          providerReady: (ref, type) =>
+            isProviderReady(runtime.identity, ref, type),
         })
       : null;
     if (
@@ -462,10 +463,8 @@ export async function createApp(db: DB, options: CreateAppOptions) {
       sessionToken,
       cookie,
       limit,
-      providerReady: (ref) =>
-        Object.hasOwn(runtime.identity.credentials, ref) &&
-        typeof runtime.identity.credentials[ref] === "string" &&
-        !!runtime.identity.credentials[ref],
+      providerReady: (ref, type) =>
+        isProviderReady(runtime.identity, ref, type),
     },
     runtime.messaging,
   );
@@ -645,10 +644,8 @@ export async function createApp(db: DB, options: CreateAppOptions) {
             {
               phoneReady: runtime.messaging.phoneReady,
               emailReady: runtime.messaging.emailReady,
-              providerReady: (ref) =>
-                Object.hasOwn(runtime.identity.credentials, ref) &&
-                typeof runtime.identity.credentials[ref] === "string" &&
-                !!runtime.identity.credentials[ref],
+              providerReady: (ref, type) =>
+                isProviderReady(runtime.identity, ref, type),
             },
           )
         : null;

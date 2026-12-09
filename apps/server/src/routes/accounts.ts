@@ -228,7 +228,7 @@ export function registerAccounts(
         if (
           !field?.source ||
           !field.verifiedField ||
-          !ctx.providerReady?.(provider!.credential_ref)
+          !ctx.providerReady?.(provider!.credential_ref, provider!.type)
         )
           fail(400, "必填联系方式需要验证服务或已启用的可信来源映射");
       }
@@ -237,12 +237,12 @@ export function registerAccounts(
         if (p.forcedLoginMethod?.startsWith("provider:")) {
           const provider = await tx
             .selectFrom("auth_providers")
-            .select(["enabled", "credential_ref"])
+            .select(["enabled", "credential_ref", "type"])
             .where("id", "=", p.forcedLoginMethod.slice(9))
             .executeTakeFirst();
           if (
             !provider?.enabled ||
-            !ctx.providerReady?.(provider.credential_ref)
+            !ctx.providerReady?.(provider.credential_ref, provider.type)
           )
             fail(400, "强制补充的身份源必须已启用且配置凭据");
         } else if (
@@ -338,7 +338,7 @@ export function registerAccounts(
         available =
           available &&
           !!provider?.enabled &&
-          !!ctx.providerReady?.(provider.credential_ref);
+          !!ctx.providerReady?.(provider.credential_ref, provider.type);
       }
       if (available) methods.push({ id: method, label, value });
     }

@@ -8,6 +8,7 @@
 !.env.example
 !.env.*.example
 /infra/env/*/password.env
+/infra/env/*/password.*.env
 *.db
 *.db-journal
 *.db-shm
@@ -68,3 +69,4 @@ pnpm-debug.log*
 *.swp
 *.swo
 *~
+/infra/env/prod/doca.prod.env

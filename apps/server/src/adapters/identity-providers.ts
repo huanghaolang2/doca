@@ -12,7 +12,52 @@ export type Identity = {
     Record<"username" | "displayName" | "email" | "phone" | "avatar", string>
   >;
   verified?: Partial<Record<"email" | "phone", boolean>>;
+  resourceCodes?: string[];
 };
+export type OidcProfile = {
+  requirePlatformAccess: boolean;
+  syncAdmin: boolean;
+};
+export function oidcProfile(raw?: string): OidcProfile {
+  let value: any;
+  try {
+    value = JSON.parse(raw || "{}");
+  } catch {
+    fail(400, "OIDC 配置无效");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    fail(400, "OIDC 配置无效");
+  for (const key of ["requirePlatformAccess", "syncAdmin"] as const)
+    if (value[key] !== undefined && typeof value[key] !== "boolean")
+      fail(400, "OIDC 平台权限配置无效");
+  return {
+    requirePlatformAccess: value.requirePlatformAccess === true,
+    syncAdmin: value.syncAdmin === true,
+  };
+}
+function validatePlatformUserInfo(
+  info: Record<string, unknown>,
+  expectedSub: string,
+  clientId: string,
+) {
+  if (
+    typeof info.sub !== "string" ||
+    !info.sub ||
+    info.sub !== expectedSub ||
+    typeof info.user_id !== "string" ||
+    info.user_id !== expectedSub ||
+    typeof info.name !== "string" ||
+    !info.name.trim()
+  )
+    fail(502, "身份源返回的用户信息不符合平台契约");
+  if (typeof info.platform_code !== "string" || info.platform_code !== clientId)
+    fail(403, "身份源返回的平台编码与当前应用不匹配");
+  if (
+    !Array.isArray(info.resource_codes) ||
+    !info.resource_codes.every((code) => typeof code === "string")
+  )
+    fail(502, "身份源返回的平台权限格式无效");
+}
 export interface IdentityRuntime {
   credentials: Record<string, string>;
   allowedOrigins: string[];
@@ -22,6 +67,18 @@ export const identityRuntime = (): IdentityRuntime => ({
   credentials: {},
   allowedOrigins: [],
 });
+export function isProviderReady(
+  runtime: IdentityRuntime,
+  credentialRef: string,
+  type?: string,
+) {
+  if (type === "oidc" && !credentialRef) return true;
+  return (
+    Object.hasOwn(runtime.credentials, credentialRef) &&
+    typeof runtime.credentials[credentialRef] === "string" &&
+    !!runtime.credentials[credentialRef]
+  );
+}
 const builtinOrigins = [
   "https://accounts.google.com",
   "https://oauth2.googleapis.com",
@@ -77,11 +134,12 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
     const issuer =
       p.type === "google" ? "https://accounts.google.com" : p.issuer;
     allowed(new URL(issuer));
+    const useSecret = p.type !== "oidc" || !!p.credential_ref;
     const c = await oidc.discovery(
       new URL(issuer),
       p.client_id,
-      secret(p),
-      undefined,
+      useSecret ? secret(p) : undefined,
+      useSecret ? undefined : oidc.None(),
       {
         [oidc.customFetch]: (url, options) =>
           safeFetch(url, options as RequestInit),
@@ -121,8 +179,9 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
         const u = new URL(p.issuer);
         allowed(u);
         if (u.search || u.hash) fail(400, "Issuer 不能包含参数或片段");
+        oidcProfile(p.protocol_config);
       }
-      if (p.enabled) secret(p);
+      if (p.enabled && (p.type !== "oidc" || !!p.credential_ref)) secret(p);
     },
     async authorization(
       p: Provider,
@@ -209,7 +268,10 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
       )
         fail(400, "授权取消或校验失败");
       const code = callback.searchParams.get("code")!;
-      let subject: unknown, name: unknown, profile: unknown;
+      let subject: unknown,
+        name: unknown,
+        profile: unknown,
+        resourceCodes: string[] | undefined;
       if (p.type === "oidc" || p.type === "google") {
         const config = await configuration(p);
         const tokens = await oidc.authorizationCodeGrant(config, callback, {
@@ -219,6 +281,10 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
           idTokenExpected: true,
         });
         const claims = tokens.claims()!;
+        const oidcConfig =
+          p.type === "oidc"
+            ? oidcProfile(p.protocol_config)
+            : { requirePlatformAccess: false, syncAdmin: false };
         const mapping = profilePolicy(p.profile_config);
         const paths = [
           ...Object.values(mapping.fields).flatMap((r) => [
@@ -226,11 +292,20 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
             r.verifiedField,
           ]),
         ].filter(Boolean);
-        const info =
-          config.serverMetadata().userinfo_endpoint &&
-          paths.some((path) => claimField(claims, path) === undefined)
-            ? await oidc.fetchUserInfo(config, tokens.access_token, claims.sub)
-            : {};
+        const userinfoEndpoint = config.serverMetadata().userinfo_endpoint;
+        if (oidcConfig.requirePlatformAccess && !userinfoEndpoint)
+          fail(502, "身份源缺少 UserInfo 端点");
+        const shouldFetchUserInfo =
+          !!userinfoEndpoint &&
+          (oidcConfig.requirePlatformAccess ||
+            paths.some((path) => claimField(claims, path) === undefined));
+        const info: Record<string, unknown> = shouldFetchUserInfo
+          ? await oidc.fetchUserInfo(config, tokens.access_token, claims.sub)
+          : {};
+        if (oidcConfig.requirePlatformAccess) {
+          validatePlatformUserInfo(info, claims.sub, p.client_id);
+          resourceCodes = info.resource_codes as string[];
+        }
         profile = { ...claims, ...info };
         subject = claims.sub;
         name =
@@ -407,6 +482,7 @@ export function createIdentityAdapter(runtime: IdentityRuntime) {
         subject,
         fields,
         verified,
+        ...(resourceCodes !== undefined ? { resourceCodes } : {}),
         name:
           typeof name === "string" && name.trim()
             ? name.trim().slice(0, 160)

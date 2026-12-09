@@ -39,6 +39,8 @@ import { transact } from "@db/transactions.js";
 import {
   createIdentityAdapter,
   identityRuntime,
+  isProviderReady,
+  oidcProfile,
   type Identity,
   type IdentityRuntime,
   type Provider,
@@ -55,6 +57,28 @@ const mode = Type.Union([
 const uuid = Type.String({ format: "uuid" });
 const now = () => new Date().toISOString();
 const random = () => randomBytes(32).toString("hex");
+async function allocateOidcLogin(tx: DB, clientId: string, subject: string) {
+  const clean = (v: string) =>
+    v
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_.-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+  const base = `oidc_${clean(clientId) || "user"}_${clean(subject) || "sub"}`.slice(
+    0,
+    140,
+  );
+  for (let i = 0; i < 100; i++) {
+    const candidate = i === 0 ? base : `${base}_${i + 1}`;
+    const exists = await tx
+      .selectFrom("login_identifiers")
+      .select("value")
+      .where("value", "=", candidate)
+      .executeTakeFirst();
+    if (!exists) return candidate;
+  }
+  return `oidc_${randomUUID().replace(/-/g, "").slice(0, 24)}`;
+}
 export function registerIdentity(
   api: FastifyInstance,
   db: DB,
@@ -84,11 +108,9 @@ export function registerIdentity(
         mapping.fields[key].source = "";
     return { ...p, profile_config: JSON.stringify(mapping) };
   }
-  const hasSecret = (ref: string) =>
-    Object.hasOwn(runtime.credentials, ref) &&
-    typeof runtime.credentials[ref] === "string" &&
-    !!runtime.credentials[ref];
-  const ready = (p: Provider) => hasSecret(p.credential_ref);
+  const providerReady = (credentialRef: string, type?: string) =>
+    isProviderReady(runtime, credentialRef, type);
+  const ready = (p: Provider) => providerReady(p.credential_ref, p.type);
   const redirect = (id: string) =>
     `${ctx.origin.origin}/api/v1/auth/providers/${id}/callback`;
   const flowCookie = (value: string, age = 600) =>
@@ -207,7 +229,7 @@ export function registerIdentity(
     client_id: str(256),
     protocol_config: Type.Optional(Type.String({ maxLength: 4096 })),
     profile_config: Type.Optional(Type.String({ maxLength: 16384 })),
-    credential_ref: Type.String({ pattern: "^[a-zA-Z0-9_-]{1,64}$" }),
+    credential_ref: Type.String({ pattern: "^([a-zA-Z0-9_-]{1,64})?$" }),
     enabled: Type.Integer({ minimum: 0, maximum: 1 }),
     version: Type.Integer({ minimum: 0 }),
   });
@@ -219,9 +241,12 @@ export function registerIdentity(
       id: id ?? randomUUID(),
       name: b.name.trim(),
       issuer: b.type === "oidc" ? b.issuer.trim() : "",
+      credential_ref: b.credential_ref.trim(),
       version: id ? b.version + 1 : 1,
     };
     if (!p.name || !p.client_id.trim()) fail(400, "名称和 Client ID 不能为空");
+    if (p.type !== "oidc" && !p.credential_ref)
+      fail(400, "该身份源类型必须填写凭据名称");
     const profile = profilePolicy(p.profile_config);
     p.profile_config = JSON.stringify(profile);
     try {
@@ -285,14 +310,17 @@ export function registerIdentity(
             "auth_providers.id",
             "auth_identities.provider_id",
           )
-          .select(["enabled", "credential_ref", "auth_providers.id"])
+          .select(["enabled", "credential_ref", "auth_providers.id", "auth_providers.type"])
           .where("user_id", "=", a.id)
           .execute();
         if (
           others.some((v) => v.id === p.id) &&
           !local &&
           !others.some(
-            (v) => v.id !== p.id && v.enabled && hasSecret(v.credential_ref),
+            (v) =>
+              v.id !== p.id &&
+              v.enabled &&
+              providerReady(v.credential_ref, v.type),
           )
         )
           fail(409, "当前管理员仅能通过此身份源登录，请先绑定其他方式");
@@ -345,7 +373,7 @@ export function registerIdentity(
               await availableLoginMethods(tx, user.id, policy, {
                 phoneReady: ctx.loginMethodRuntime?.phoneReady ?? false,
                 emailReady: ctx.loginMethodRuntime?.emailReady ?? false,
-                providerReady: hasSecret,
+                providerReady,
               })
             ).length
           )
@@ -427,7 +455,7 @@ export function registerIdentity(
       linkingAllowed: metadata(user.profile_metadata).allowLinking !== false,
       items: items.map(({ credential_ref, ...row }) => ({
         ...row,
-        available: !!row.enabled && hasSecret(credential_ref),
+        available: !!row.enabled && providerReady(credential_ref, row.type),
       })),
     };
   });
@@ -487,7 +515,7 @@ export function registerIdentity(
             "auth_providers.id",
             "auth_identities.provider_id",
           )
-          .select(["auth_identities.id", "enabled", "credential_ref"])
+          .select(["auth_identities.id", "enabled", "credential_ref", "auth_providers.type"])
           .where("user_id", "=", a.id)
           .execute();
         if (!identities.some((i) => i.id === req.params.id))
@@ -516,7 +544,7 @@ export function registerIdentity(
             (i) =>
               i.id !== req.params.id &&
               i.enabled &&
-              hasSecret(i.credential_ref),
+              providerReady(i.credential_ref, i.type),
           )
         )
           fail(409, "不能解除最后一种可用登录方式");
@@ -842,6 +870,18 @@ export function registerIdentity(
           return { status: "linked", user: publicUser(a) };
         }
         if (ctx.actor(req)) fail(409, "当前会话已登录，请退出后重试");
+        const oidcConfig =
+          p.type === "oidc"
+            ? oidcProfile(p.protocol_config)
+            : { requirePlatformAccess: false, syncAdmin: false };
+        if (oidcConfig.requirePlatformAccess && !identity.resourceCodes?.length)
+          fail(403, "当前账号在该平台没有有效权限");
+        const syncedAdmin =
+          oidcConfig.requirePlatformAccess && oidcConfig.syncAdmin
+            ? identity.resourceCodes?.includes("platform_admin")
+              ? 1
+              : 0
+            : undefined;
         let newlyRegistered = false;
         if (!linked) {
           newlyRegistered = true;
@@ -864,45 +904,61 @@ export function registerIdentity(
             );
           const id = randomUUID(),
             mapping = profilePolicy(p.profile_config);
-          const proofValues = await contactProofs(
-            tx,
-            req.body?.proofs,
-            accountBinding(req),
-            "profile",
-          );
-          const profile = await registrationProfile(
-            tx,
-            mapping,
-            { displayName: identity.name, ...identity.fields },
-            identity.verified ?? {},
-            req.body && Object.keys(req.body).length ? req.body : undefined,
-            proofValues,
-            p.id,
-          );
-          if (profile.needsPage)
-            return {
-              status: "needs_profile",
-              fields: profile.fields,
-              suggestedUsername: profile.values.username ?? "",
-            };
-          const publicId = profile.values.username!;
+          let publicId: string;
+          let displayName = identity.name;
+          let passwordHash = "";
+          let avatarUrl: string | undefined;
+          let overrides: Record<string, boolean> = {};
+          const contactValues: Partial<Record<"email" | "phone", string>> = {};
+          if (oidcConfig.requirePlatformAccess) {
+            publicId = await allocateOidcLogin(tx, p.client_id, identity.subject);
+          } else {
+            const proofValues = await contactProofs(
+              tx,
+              req.body?.proofs,
+              accountBinding(req),
+              "profile",
+            );
+            const profile = await registrationProfile(
+              tx,
+              mapping,
+              { displayName: identity.name, ...identity.fields },
+              identity.verified ?? {},
+              req.body && Object.keys(req.body).length ? req.body : undefined,
+              proofValues,
+              p.id,
+            );
+            if (profile.needsPage)
+              return {
+                status: "needs_profile",
+                fields: profile.fields,
+                suggestedUsername: profile.values.username ?? "",
+              };
+            publicId = profile.values.username!;
+            displayName = profile.values.displayName ?? "";
+            passwordHash = req.body?.password
+              ? await hashPassword(req.body.password)
+              : "";
+            avatarUrl = profile.values.avatar;
+            overrides = profile.overrides;
+            if (profile.values.email) contactValues.email = profile.values.email;
+            if (profile.values.phone) contactValues.phone = profile.values.phone;
+          }
           await tx
             .insertInto("users")
             .values({
               id,
               login: publicId,
               public_id: publicId,
-              display_name: profile.values.displayName ?? "",
-              password_hash: req.body?.password
-                ? await hashPassword(req.body.password)
-                : "",
-              admin: 0,
+              display_name: displayName,
+              password_hash: passwordHash,
+              admin: syncedAdmin ?? 0,
               status: policy === "approval" ? "pending" : "active",
               created_at: now(),
               profile_metadata: JSON.stringify({
                 providerId: p.id,
-                avatarUrl: profile.values.avatar,
-                overrides: profile.overrides,
+                avatarUrl,
+                overrides,
 
                 allowLinking: mapping.allowLinking,
               }),
@@ -911,12 +967,12 @@ export function registerIdentity(
           await emitIntegrationEvent(tx, "user.created", { userId: id });
           await claimIdentifier(tx, id, publicId, "username");
           for (const key of ["email", "phone"] as const)
-            if (profile.values[key])
+            if (contactValues[key])
               await setContact(
                 tx,
                 id,
                 key,
-                profile.values[key]!,
+                contactValues[key]!,
                 identity.verified?.[key] ? `provider:${p.id}` : "verification",
               );
           linked = {
@@ -931,7 +987,7 @@ export function registerIdentity(
           await audit(tx, id, "auth.federated_registered");
         }
         const mapping = profilePolicy(p.profile_config);
-        if (!newlyRegistered)
+        if (!newlyRegistered) {
           await applySourceProfile(
             tx,
             linked.user_id,
@@ -940,6 +996,13 @@ export function registerIdentity(
             { displayName: identity.name, ...identity.fields },
             identity.verified ?? {},
           );
+          if (syncedAdmin !== undefined)
+            await tx
+              .updateTable("users")
+              .set({ admin: syncedAdmin })
+              .where("id", "=", linked.user_id)
+              .execute();
+        }
         const user = await tx
           .selectFrom("users")
           .selectAll()

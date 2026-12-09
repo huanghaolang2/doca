@@ -5,7 +5,7 @@ import { tokenHash } from "@core/modules/identity/passwords.js";
 import type { DB } from "@db/index.js";
 
 export type AccountContext = {
-  providerReady?: (ref: string) => boolean;
+  providerReady?: (ref: string, type?: string) => boolean;
   origin: URL;
   actor: (r: FastifyRequest) => Actor | null;
   authenticated: (r: FastifyRequest) => Actor;
