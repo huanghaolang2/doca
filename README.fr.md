@@ -1,50 +1,79 @@
-# Doca
+<h1 align="center">Doca</h1>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-Hant.md) · [日本語](README.ja.md) · Français · [한국어](README.ko.md) · [Español](README.es.md) · [Русский](README.ru.md)
+<p align="center"><strong>Un espace de travail auto-hébergé pour vos documents et vos connaissances</strong></p>
 
-Doca est un espace de travail open source pour la gestion de documents et de connaissances, conçu pour les particuliers et les petites équipes. Collaborez en temps réel dans cinq éditeurs, organisez les documents dans des bibliothèques de connaissances et retrouvez les commentaires et l’historique. Connectez vos propres modèles d’IA pour travailler avec les contenus auxquels vous avez accès.
+<p align="center">Déployez Doca sur votre propre serveur et gardez vos documents et fichiers sur un espace de stockage que vous gérez. Doca est open source sous <a href="LICENSE"><strong>licence MIT</strong></a>.</p>
 
-[Documentation](https://workhold.github.io/doca/#/fr/) · [Démo](https://d.smartdoca.cc) · [Versions](https://github.com/workhold/doca/releases) · [Catalogue d’extensions](https://store.smartdoca.cc)
+<p align="center">
+  <a href="#démarrer-avec-docker"><strong>Auto-héberger avec Docker</strong></a> ·
+  <a href="#cinq-éditeurs-collaboratifs">Découvrir les éditeurs</a> ·
+  <a href="https://d.smartdoca.cc">Démo</a> ·
+  <a href="https://workhold.github.io/doca/#/fr/">Documentation</a>
+</p>
 
-## Espace de travail
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · Français · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.ru.md">Русский</a></p>
 
-![Doca · Espace de travail](docs/images/fr/workspace.jpg)
+<p align="center">
+  <img src="docs/images/fr/connected-clients.webp" width="1280" alt="Le navigateur, les applications de bureau et mobile et l’extension DeepSeek Harness se connectent au même serveur Doca auto-hébergé">
+</p>
 
-## Éditeur de texte enrichi
-
-![Doca · Éditeur de texte enrichi](docs/images/fr/rich-text.jpg)
-
-## Éditeur Markdown
-
-![Doca · Éditeur Markdown](docs/images/fr/markdown.jpg)
-
-## Feuille de calcul
-
-![Doca · Feuille de calcul](docs/images/fr/spreadsheet.jpg)
-
-## Diapositives
-
-![Doca · Diapositives](docs/images/fr/slides.jpg)
-
-## Canevas infini
-
-![Doca · Canevas infini](docs/images/fr/canvas.jpg)
-
-Captures réalisées dans une instance isolée de Doca 0.3.0. L’interface et les exemples sont en français.
+<p align="center">
+  Avec votre compte Doca, retrouvez les mêmes documents et fichiers dans le navigateur, sur ordinateur, sur mobile ou dans DeepSeek Harness.<br>
+  <a href="#applications-mobile-et-de-bureau">Télécharger les applications</a> ·
+  <a href="integrations/dsh-doca/README.md">Installer l’extension DSH</a>
+</p>
 
 ## Démarrer avec Docker
 
-Prévoyez Docker Engine, Docker Compose et une URL HTTP(S) pour le site. Téléchargez le fichier Compose, renseignez `DOCA_ORIGIN` et générez une clé maîtresse dédiée pour les identifiants avant de démarrer. Le premier démarrage initialise le compte administrateur.
+Prévoyez Docker Engine, Docker Compose et une URL HTTP(S) pour le site. Téléchargez le fichier Compose, renseignez `DOCA_ORIGIN` et générez une clé maîtresse dédiée pour les identifiants avant de démarrer.
 
 ```sh
-curl -fL https://github.com/workhold/doca/releases/download/v0.3.8/doca-compose-v0.3.8.yaml -o compose.yaml
+curl -fL https://github.com/workhold/doca/releases/download/v0.3.19/doca-compose-v0.3.19.yaml -o compose.yaml
 ```
 
 ```sh
 docker compose up -d
+docker compose ps
+```
+
+Après le démarrage, initialisez le compte administrateur dans le terminal avec la commande ci-dessous.
+
+```sh
+docker compose exec doca bash docker/admin.sh bootstrap
 ```
 
 [Guide de déploiement](https://workhold.github.io/doca/#/fr/operations/deployment) · [Docker Hub](https://hub.docker.com/r/smartdoca/doca)
+
+![Doca · Espace de travail](docs/images/fr/workspace.jpg)
+
+## Cinq éditeurs collaboratifs
+
+Modifiez les documents à plusieurs en temps réel, laissez des commentaires et consultez l’historique des versions. Organisez vos documents dans des bibliothèques de connaissances et connectez vos propres modèles d’IA pour travailler avec les contenus auxquels vous avez accès.
+
+| Éditeur | Aperçu |
+| --- | --- |
+| **Éditeur de texte enrichi**<br>Plans, guides et comptes rendus | <a href="docs/images/fr/rich-text.jpg"><img src="docs/images/fr/rich-text.jpg" width="360" alt="Doca · Éditeur de texte enrichi"></a> |
+| **Éditeur Markdown**<br>Notes techniques et extraits de code | <a href="docs/images/fr/markdown.jpg"><img src="docs/images/fr/markdown.jpg" width="360" alt="Doca · Éditeur Markdown"></a> |
+| **Feuille de calcul**<br>Budgets et suivi de projet | <a href="docs/images/fr/spreadsheet.jpg"><img src="docs/images/fr/spreadsheet.jpg" width="360" alt="Doca · Feuille de calcul"></a> |
+| **Diapositives**<br>Présentations et points d’avancement | <a href="docs/images/fr/slides.jpg"><img src="docs/images/fr/slides.jpg" width="360" alt="Doca · Diapositives"></a> |
+| **Canevas infini**<br>Organigrammes et cartes mentales | <a href="docs/images/fr/canvas.jpg"><img src="docs/images/fr/canvas.jpg" width="360" alt="Doca · Canevas infini"></a> |
+
+Captures réalisées dans une instance isolée de Doca 0.3.0. L’interface et les exemples sont en français.
+
+## Applications mobile et de bureau
+
+[Télécharger l’APK Android, le DMG macOS ou le programme d’installation Windows](https://github.com/workhold/doca/releases/latest) · [Guide de l’application de bureau](docs/desktop-client.fr.md)
+
+<p align="center">
+  <img src="docs/images/zh-cn/mobile-workspace.jpg" width="230" alt="Espace mobile Doca avec les documents récents, leur emplacement et leurs autorisations">
+  <img src="docs/images/zh-cn/mobile-assistant.jpg" width="230" alt="Assistant IA de Doca sur mobile avec sa zone de saisie et ses commandes">
+</p>
+
+<p align="center"><sub>Documents récents et assistant IA sur Doca 0.3.8 pour mobile, avec une interface en chinois simplifié</sub></p>
+
+![Espace de travail de bureau de Doca avec plusieurs onglets et le sélecteur de serveur](docs/images/fr/desktop-workspace.jpg)
+
+<p align="center"><sub>Espace de travail de bureau de Doca 0.3.0</sub></p>
 
 ## Développer à partir des sources
 
@@ -58,3 +87,5 @@ pnpm dev
 ```
 
 L’application est distribuée sous licence MIT. Les extensions sont maintenues par leurs auteurs. [MIT](LICENSE)
+
+[Site officiel en chinois](https://i.smartdoca.cc) · [Catalogue d’extensions](https://store.smartdoca.cc)

@@ -1,17 +1,20 @@
 import "react-native-gesture-handler";
+import { createThemedStyles, lightColors, MobileAppearanceContext, useMobileAppearance, useMobileColors } from "../src/theme";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
 import { QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { Platform, StatusBar as NativeStatusBar, View, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
+import { Appearance, Platform, StatusBar as NativeStatusBar, View, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { Button, MD3LightTheme, PaperProvider, Portal, Searchbar, Snackbar } from "react-native-paper";
+import { Button, IconButton, MD3DarkTheme, MD3LightTheme, PaperProvider, Portal, Searchbar, Snackbar } from "react-native-paper";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Drawer } from "react-native-drawer-layout";
 import { ArrowLeft, ChevronRight, MessageSquare } from "lucide-react-native";
 import { AccountAvatar, useAccountProfile } from "../src/account-avatar";
+import { useAccountAppearanceSync } from "../src/account-appearance";
 import { AuthProvider, useAuth } from "../src/auth";
 import { MobileNavigationArea } from "../src/plugins/navigation";
 import {
@@ -20,31 +23,22 @@ import {
 } from "../src/plugins/registry";
 import { AppDrawerContext, useAppDrawer } from "../src/app-drawer";
 import { api } from "../src/api";
+import { availableChatModel, type ChatModelOptions } from "../src/ai-model";
+import { AiSessionActions, type AiSessionRow } from "../src/ai-session-actions";
 import { getAiSession, setAiSession } from "../src/ai-session";
-import { colors, EmptyState, LoadingState } from "../src/chrome";
+import { EmptyState, LoadingState } from "../src/chrome";
 import { LocaleProvider, useI18n } from "../src/locale";
 import { discardLegacyQueryCache, queryClient } from "../src/query-cache";
 
-const theme = {
-  ...MD3LightTheme,
-  colors: {
-    ...MD3LightTheme.colors,
-    primary: colors.accent,
-    onPrimary: "#ffffff",
-    background: colors.bg,
-    surface: colors.card,
-    onSurface: colors.ink,
-    outline: colors.line,
-  },
-};
-
 function MobileBrowseRail() {
+  const styles = useStyles();
   const { session } = useAuth();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const hidden = !session
     || pathname === "/login"
     || pathname === "/scan"
+    || pathname === "/web-workspace"
     || pathname.startsWith("/document/")
     || pathname.startsWith("/plugin/")
     || pathname.startsWith("/ai/");
@@ -61,9 +55,9 @@ function MobileBrowseRail() {
   );
 }
 
-type AiSession = { id: string; title: string };
-
 function AccountMenu({ close }: { close: () => void }) {
+  const menuStyles = useMenuStyles();
+  const colors = useMobileColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
@@ -95,16 +89,20 @@ function AccountMenu({ close }: { close: () => void }) {
 }
 
 function SessionMenu({ close }: { close: () => void }) {
+  const menuStyles = useMenuStyles();
+  const colors = useMobileColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { session } = useAuth();
   const { t } = useI18n();
   const { newChat, creatingChat } = useAppDrawer();
   const [filter, setFilter] = useState("");
+  const [manage, setManage] = useState<AiSessionRow | null>(null);
   const sessions = useQuery({
     queryKey: ["ai-sessions", session?.origin],
     enabled: !!session,
-    queryFn: ({ signal }) => api<AiSession[]>("/ai/sessions?archived=false", { session, signal }),
+    staleTime: 0,
+    queryFn: ({ signal }) => api<AiSessionRow[]>("/ai/sessions?archived=false", { session, signal }),
   });
   const selected = getAiSession();
   const keyword = filter.trim().toLocaleLowerCase();
@@ -141,12 +139,21 @@ function SessionMenu({ close }: { close: () => void }) {
       {!sessions.isPending && !sessions.isError && !sessions.data?.length ? <EmptyState title={t("mobile.ai.no.sessions")} /> : null}
       {keyword && !visibleSessions?.length ? <EmptyState title={t("fileManager.noMatches")} /> : null}
       {visibleSessions?.map((item) => (
-        <Pressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: selected === item.id }} style={[menuStyles.session, selected === item.id && menuStyles.selectedSession]} onPress={() => openSession(item.id)}>
-          <MessageSquare color={colors.assistantInk} size={17} />
-          <Text style={menuStyles.sessionLabel} numberOfLines={2}>{item.title || t("chat.newChat")}</Text>
-          <ChevronRight color={colors.secondary} size={15} />
-        </Pressable>
+        <View key={item.id} style={[menuStyles.session, selected === item.id && menuStyles.selectedSession]}>
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: selected === item.id, disabled: !!item.restricted }} disabled={item.restricted}
+            style={menuStyles.sessionOpen} onPress={() => openSession(item.id)}>
+            <MessageSquare color={colors.assistantInk} size={17} />
+            <View style={menuStyles.sessionCopy}>
+              <Text style={menuStyles.sessionLabel} numberOfLines={2}>{item.title || t("chat.newChat")}</Text>
+              {item.running || item.awaitingApproval || item.executionFailed || item.source === "browser_assistant" ? (
+                <Text style={menuStyles.sessionStatus} numberOfLines={1}>{t(item.awaitingApproval ? "chat.approvalPending" : item.running ? "chat.running" : item.executionFailed ? "chat.failed" : "chat.source.browserAssistant")}</Text>
+              ) : null}
+            </View>
+          </Pressable>
+          <IconButton style={menuStyles.sessionMore} icon="dots-horizontal" accessibilityLabel={`${t("navigation.more")} · ${item.title || t("chat.newChat")}`} onPress={() => setManage(item)} />
+        </View>
       ))}
+      {manage && session ? <AiSessionActions key={manage.id} item={manage} session={session} close={() => setManage(null)} /> : null}
       <MobileNavigationArea slot="mobile.drawer" close={close} />
     </ScrollView>
   );
@@ -157,6 +164,10 @@ function SessionMenu({ close }: { close: () => void }) {
  * open it through AppDrawerContext. Swipe stays limited to the tabs routes it belonged to.
  */
 function RootShell() {
+  const dark = useMobileAppearance() === "dark";
+  const menuStyles = useMenuStyles();
+  const styles = useStyles();
+  const colors = useMobileColors();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [creatingChat, setCreatingChat] = useState(false);
   const [chatError, setChatError] = useState("");
@@ -179,16 +190,12 @@ function RootShell() {
     setCreatingChat(true);
     setChatError("");
     try {
-      const options = await api<{
-        defaultModel: string;
-        models: { id: string }[];
-        preferences?: { default_model?: string | null };
-      }>("/ai/options", { session, signal });
-      const modelId = options.preferences?.default_model || options.defaultModel || options.models[0]?.id;
-      if (!modelId || !options.models.length) throw new Error(t("chat.noModel"));
+      const options = await api<ChatModelOptions>("/ai/options", { session, signal });
+      const model = availableChatModel(options);
+      if (!model) throw new Error(t("chat.noModel"));
       const created = await api<{ id: string }>("/ai/sessions", {
         session, signal,
-        body: { title: t("chat.newChat"), modelId },
+        body: { title: t("chat.newChat"), modelId: model.id },
       });
       if (signal.aborted) return;
       setAiSession(created.id);
@@ -232,7 +239,7 @@ function RootShell() {
             : null
         }
       >
-        <StatusBar style="dark" />
+        <StatusBar style={dark ? "light" : "dark"} backgroundColor={dark ? colors.card : undefined} />
         <View style={styles.appRow}>
           {hasBrowseRail ? <MobileBrowseRail /> : null}
           <View style={styles.stack}>
@@ -266,21 +273,30 @@ function RootShell() {
                 ) : undefined,
                 headerTintColor: colors.ink,
                 headerBackButtonDisplayMode: "minimal",
-                headerStyle: { backgroundColor: "#fff" },
+                headerStyle: { backgroundColor: colors.card },
                 headerShadowVisible: false,
                 contentStyle: { backgroundColor: colors.bg },
+                navigationBarColor: dark ? colors.card : "#000000",
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />
               <Stack.Screen name="login" options={{ headerShown: false }} />
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="document/[id]" options={{ title: t("mobile.screen.document") }} />
+              <Stack.Screen name="create-resource" options={{ title: t("shell.createDocument") }} />
               <Stack.Screen name="library/[id]" options={{ title: t("mobile.screen.library") }} />
+              <Stack.Screen name="library/[id]/settings" options={{ title: t("nav.librarySettings") }} />
+              <Stack.Screen name="permissions" options={{ title: t("share.title") }} />
+              <Stack.Screen name="tickets" options={{ title: t("nav.tickets") }} />
+              <Stack.Screen name="group-access" options={{ title: t("groups.resourceInvitations") }} />
               <Stack.Screen name="folder/[id]" options={{ title: t("mobile.screen.folder") }} />
               <Stack.Screen name="ai/[id]" options={{ title: t("mobile.screen.conversation") }} />
+              <Stack.Screen name="ai/document" options={{ title: t("chat.writing") }} />
               <Stack.Screen name="account" options={{ title: t("mobile.screen.account") }} />
+              <Stack.Screen name="avatar" options={{ title: t("profile.chooseAvatar") }} />
               <Stack.Screen name="me" options={{ title: t("mobile.me.title") }} />
               <Stack.Screen name="notifications" options={{ title: t("shell.notifications") }} />
+              <Stack.Screen name="web-workspace" options={{ title: t("mobile.webWorkspace") }} />
             </Stack>
           </View>
         </View>
@@ -292,7 +308,8 @@ function RootShell() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors, viewColor) => ({
+  window: { flex: 1, backgroundColor: viewColor(lightColors.bg, "card") },
   appRow: { flex: 1, flexDirection: "row", backgroundColor: colors.bg },
   stack: { flex: 1, minWidth: 0 },
   stackHeader: { backgroundColor: colors.card },
@@ -304,18 +321,18 @@ const styles = StyleSheet.create({
   rail: {
     width: 58,
     flex: 0,
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRightWidth: StyleSheet.hairlineWidth,
     borderRightColor: colors.line,
     justifyContent: "space-between",
     alignItems: "stretch",
   },
   railNavigation: { gap: 4, alignItems: "stretch" },
-});
+}));
 
-const menuStyles = StyleSheet.create({
-  drawer: { width: 288, backgroundColor: "#fff" },
-  menu: { flex: 1, backgroundColor: "#fff", paddingHorizontal: 16 },
+const useMenuStyles = createThemedStyles((colors, viewColor) => ({
+  drawer: { width: 288, backgroundColor: viewColor("#fff", "card") },
+  menu: { flex: 1, backgroundColor: viewColor("#fff", "card"), paddingHorizontal: 16 },
   user: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 28 },
   userCopy: { flex: 1 },
   name: { color: colors.ink, fontSize: 16, fontWeight: "600" },
@@ -324,35 +341,88 @@ const menuStyles = StyleSheet.create({
   sessionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 },
   sessionTitle: { color: colors.ink, fontSize: 17, fontWeight: "700" },
   search: { backgroundColor: colors.bg, marginBottom: 8 },
-  session: { minHeight: 49, paddingVertical: 6, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 8 },
+  session: { minHeight: 49, flexDirection: "row", alignItems: "center", borderRadius: 8 },
+  sessionOpen: { flex: 1, minHeight: 48, paddingVertical: 6, paddingLeft: 8, flexDirection: "row", alignItems: "center", gap: 9 },
+  sessionCopy: { flex: 1 },
+  sessionMore: { width: 44, height: 48, margin: 0 },
+  sessionStatus: { color: colors.secondary, fontSize: 11 },
   selectedSession: { backgroundColor: colors.assistantSoft },
-  sessionLabel: { color: colors.ink, fontSize: 14, flex: 1 },
+  sessionLabel: { color: colors.ink, fontSize: 14 },
   error: { color: colors.danger, padding: 10 },
-});
+}));
+
+const paperSettings = { icon: (props: React.ComponentProps<typeof MaterialCommunityIcons>) => <MaterialCommunityIcons {...props} /> };
+
+function ThemedShell() {
+  const dark = useMobileAppearance() === "dark";
+  const colors = useMobileColors();
+  const styles = useStyles();
+  useEffect(() => { Appearance.setColorScheme(dark ? "dark" : "light"); }, [dark]);
+  const base = dark ? MD3DarkTheme : MD3LightTheme;
+  const theme = useMemo(() => ({
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.action,
+      onPrimary: colors.onAccent,
+      background: colors.bg,
+      surface: colors.card,
+      onSurface: colors.ink,
+      outline: colors.line,
+      ...(dark ? {
+        onSurfaceVariant: colors.secondary,
+        surfaceVariant: colors.raised,
+        outlineVariant: colors.lineSoft,
+        error: colors.danger,
+        errorContainer: colors.dangerSurface,
+      } : {}),
+    },
+  }), [base, colors, dark]);
+  const navigationTheme = useMemo(() => dark ? {
+    ...DarkTheme,
+    colors: {
+      ...DarkTheme.colors,
+      primary: colors.accent,
+      background: colors.bg,
+      card: colors.card,
+      text: colors.ink,
+      border: colors.line,
+      notification: colors.danger,
+    },
+  } : DefaultTheme, [colors, dark]);
+  return <ThemeProvider value={navigationTheme}>
+    <PaperProvider theme={theme} settings={paperSettings}>
+      <View style={styles.window}><RootShell /></View>
+    </PaperProvider>
+  </ThemeProvider>;
+}
+
+function AccountAppearanceShell() {
+  const profile = useAccountProfile();
+  useAccountAppearanceSync();
+  return (
+    <MobileAppearanceContext.Provider value={profile.data?.preferences.theme ?? "light"}>
+      <ThemedShell />
+    </MobileAppearanceContext.Provider>
+  );
+}
 
 export default function RootLayout() {
   useEffect(() => {
     void discardLegacyQueryCache();
   }, []);
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <BottomSheetModalProvider>
-      <SafeAreaProvider>
-          <PaperProvider
-              theme={theme}
-              settings={{
-                icon: (props) => <MaterialCommunityIcons {...props} />,
-              }}
-            >
-            <QueryClientProvider client={queryClient}>
-              <AuthProvider>
-                <LocaleProvider>
-                  <RootShell />
-                </LocaleProvider>
-              </AuthProvider>
-            </QueryClientProvider>
-          </PaperProvider>
-      </SafeAreaProvider>
+        <SafeAreaProvider>
+          <QueryClientProvider client={queryClient}>
+            <AuthProvider>
+              <LocaleProvider>
+                <AccountAppearanceShell />
+              </LocaleProvider>
+            </AuthProvider>
+          </QueryClientProvider>
+        </SafeAreaProvider>
       </BottomSheetModalProvider>
     </GestureHandlerRootView>
   );

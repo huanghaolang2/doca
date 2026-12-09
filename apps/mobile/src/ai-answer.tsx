@@ -1,6 +1,11 @@
+import { createThemedStyles } from "./theme";
+import { useQuery } from "@tanstack/react-query";
+import { Image } from "expo-image";
 import { Dimensions, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import Markdown from "react-native-markdown-display";
+import Markdown, { renderRules } from "react-native-markdown-display";
+import { Button } from "react-native-paper";
 import { openAiHref } from "./ai-open";
+import type { ChatAttachment } from "./ai-attachments";
 import {
   deliveryCards,
   openDeliveryCard,
@@ -13,8 +18,11 @@ import {
   aiApprovalTitle,
   type MobileAIApproval,
 } from "./ai-progress-label";
-import { colors } from "./chrome";
+
 import { useI18n } from "./locale";
+import { assetImageSource } from "./asset-image";
+import { api } from "./api";
+import type { Session } from "./session";
 
 type Nav = {
   push: (path: string | { pathname: string; params?: Record<string, string> }) => void;
@@ -29,7 +37,7 @@ type Piece =
 const width = Dimensions.get("window").width;
 const mono = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
 
-const markdown = StyleSheet.create({
+const useMarkdownStyles = createThemedStyles((colors, viewColor) => ({
   body: { color: colors.ink, fontSize: 16, lineHeight: 26 },
   text: { color: colors.ink, fontSize: 16, lineHeight: 26 },
   paragraph: { marginTop: 0, marginBottom: 10 },
@@ -42,10 +50,10 @@ const markdown = StyleSheet.create({
   link: { color: colors.accent, textDecorationLine: "none" },
   blocklink: { borderBottomWidth: 0 },
   blockquote: {
-    backgroundColor: "#f5f6f7",
+    backgroundColor: viewColor("#f5f6f7", "raised"),
     borderLeftColor: colors.accent,
     borderLeftWidth: 3,
-    borderColor: "#f5f6f7",
+    borderColor: viewColor("#f5f6f7", "line"),
     marginLeft: 0,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -63,7 +71,7 @@ const markdown = StyleSheet.create({
     fontFamily: mono,
     fontSize: 14,
     lineHeight: 20,
-    backgroundColor: "#f2f3f5",
+    backgroundColor: viewColor("#f2f3f5", "raised"),
     color: colors.ink,
     borderWidth: 0,
     padding: 0,
@@ -75,7 +83,7 @@ const markdown = StyleSheet.create({
     fontFamily: mono,
     fontSize: 13,
     lineHeight: 20,
-    backgroundColor: "#f5f6f7",
+    backgroundColor: viewColor("#f5f6f7", "raised"),
     color: colors.ink,
     borderWidth: 0,
     borderRadius: 8,
@@ -86,7 +94,7 @@ const markdown = StyleSheet.create({
     fontFamily: mono,
     fontSize: 13,
     lineHeight: 20,
-    backgroundColor: "#f5f6f7",
+    backgroundColor: viewColor("#f5f6f7", "raised"),
     color: colors.ink,
     borderWidth: 0,
     borderRadius: 8,
@@ -94,23 +102,31 @@ const markdown = StyleSheet.create({
     marginBottom: 10,
   },
   table: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, borderRadius: 8, marginBottom: 10 },
-  th: { flex: 1, padding: 8, backgroundColor: "#f7f8fa", fontWeight: "600" },
+  th: { flex: 1, padding: 8, backgroundColor: viewColor("#f7f8fa", "card"), fontWeight: "600" },
   tr: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, flexDirection: "row" },
   td: { flex: 1, padding: 8 },
   image: { width: width - 64, height: 180, borderRadius: 8, marginBottom: 8 },
-});
+}));
 
 export function AnswerBody({
   text,
   events,
   operations,
   router,
+  session,
+  onOpenAsset,
+  onOpenFile,
 }: {
   text: string;
   events: TraceEvent[];
   operations: TraceOperation[];
   router: Nav;
+  session: Session | null;
+  onOpenAsset: (file: ChatAttachment) => void;
+  onOpenFile: (file: { id: string; name: string; mime?: string }) => void;
 }) {
+  const markdown = useMarkdownStyles();
+  const styles = useStyles();
   const { t } = useI18n();
   const pieces = splitAnswer(
     text,
@@ -118,7 +134,8 @@ export function AnswerBody({
     t("mobile.ai.delivery.document"),
     t("mobile.ai.delivery.viewDocument"),
   );
-  if (!pieces.length) return null;
+  const images = [...new Map(events.flatMap(({ image }) => image ? [[image.assetId, image] as const] : [])).values()];
+  if (!pieces.length && !images.length) return null;
   return (
     <View>
       {pieces.map((piece, index) =>
@@ -127,6 +144,16 @@ export function AnswerBody({
             <Markdown
               key={`text-${index}`}
               style={markdown}
+              rules={{ image: (node, children, parent, styles, ...args) => {
+                const src = node.attributes?.src;
+                const sameSite = typeof src === "string" && (src.startsWith("/api/v1/") || (session && src.startsWith(`${session.origin}/api/v1/`)));
+                const id = sameSite ? /\/api\/v1\/assets\/([\da-f-]{36})\/content(?:[?#]|$)/i.exec(src)?.[1] : undefined;
+                if (!id || !session) return renderRules.image?.(node, children, parent, styles, ...args);
+                const receipt = images.find((image) => image.assetId === id);
+                return receipt
+                  ? <GeneratedImage key={node.key} session={session} receipt={receipt} open={onOpenAsset} />
+                  : <AssetImage key={node.key} session={session} id={id} name={node.attributes?.alt || t("mobile.ai.delivery.image")} open={onOpenAsset} />;
+              } }}
               onLinkPress={(url) => {
                 if (openAiHref(router, url)) return false;
                 return true;
@@ -136,10 +163,53 @@ export function AnswerBody({
             </Markdown>
           ) : null
         ) : (
-          <DeliveryCardView key={piece.card.key} card={piece.card} onPress={() => openDeliveryCard(router, piece.card)} />
+          <DeliveryCardView key={piece.card.key} card={piece.card} onPress={() => {
+            if (piece.card.file) onOpenFile(piece.card.file);
+            else openDeliveryCard(router, piece.card);
+          }} />
         ),
       )}
+      {session ? images.filter((image) => !text.includes(`/assets/${image.assetId}/content`)).map((image) => (
+        <GeneratedImage key={image.assetId} session={session} receipt={image} open={onOpenAsset} />
+      )) : null}
+    </View>
+  );
+}
 
+type OpenImage = (file: ChatAttachment) => void;
+
+function AssetImage({ session, id, name, open }: { session: Session; id: string; name: string; open: OpenImage }) {
+  const styles = useStyles();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={() => open({ id, filename: name, mime: "image/png", size: 0 })}>
+      <Image source={assetImageSource(session, id)} style={styles.generated} contentFit="contain" accessibilityLabel={name} />
+    </Pressable>
+  );
+}
+
+function GeneratedImage({ session, receipt, open }: {
+  session: Session; receipt: NonNullable<TraceEvent["image"]>; open: OpenImage;
+}) {
+  const styles = useStyles();
+  const { t } = useI18n();
+  const status = useQuery({
+    queryKey: ["ai-image-status", session.origin, session.token, receipt.assetId],
+    queryFn: ({ signal }) => api<{ ready: boolean; pending: boolean }>(`/ai/images/${receipt.assetId}/status`, { session, signal }),
+    enabled: false,
+  });
+  const ready = receipt.ready || status.data?.ready;
+  const validation = receipt.validation?.state;
+  const label = validation === "passed" ? "chat.imageValidationPassed"
+    : validation === "rejected" ? "chat.imageValidationFailed"
+    : validation === "pending" ? "chat.imageAwaitingValidation" : "chat.imageValidationUnrecorded";
+  return (
+    <View style={styles.imageReceipt}>
+      <Text style={ready ? styles.approvalDetail : styles.approvalTitle}>{t(ready ? label : "chat.imageReview")}</Text>
+      {receipt.validation?.evidence ? <Text selectable style={styles.approvalDetail}>{receipt.validation.evidence}</Text> : null}
+      {ready ? <AssetImage session={session} id={receipt.assetId} name={receipt.filename} open={open} /> : (
+        <Button compact loading={status.isFetching} disabled={status.isFetching} onPress={() => void status.refetch()}>{t("workspace.refresh")}</Button>
+      )}
+      {status.isError ? <Text style={styles.approvalDetail}>{t("fileManager.readFailed")}</Text> : null}
     </View>
   );
 }
@@ -153,6 +223,7 @@ export function ApprovalCards({
   busy: boolean;
   onDecide: (jobId: string, approvalId: string, approved: boolean) => void;
 }) {
+  const styles = useStyles();
   const { t } = useI18n();
   if (!items.length) return null;
   return (
@@ -185,6 +256,7 @@ export function ApprovalCards({
 }
 
 function DeliveryCardView({ card, onPress }: { card: Pick<DeliveryCard, "eyebrow" | "title">; onPress: () => void }) {
+  const styles = useStyles();
   const { t } = useI18n();
   return (
     <Pressable collapsable={false} style={styles.card} onPress={onPress}>
@@ -256,11 +328,12 @@ function sameHref(left: string, right: string) {
   return left.replace(/^#/, "") === right.replace(/^#/, "");
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors, viewColor) => ({
+  generated: { width: "100%", aspectRatio: 1.2, borderRadius: 10, marginBottom: 8, backgroundColor: colors.bg },
   card: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -273,9 +346,10 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.muted, fontSize: 12 },
   cardTitle: { color: colors.ink, fontSize: 16, fontWeight: "600", lineHeight: 22 },
   arrow: { color: colors.accent, fontSize: 13, fontWeight: "600" },
+  imageReceipt: { gap: 4, marginVertical: 6 },
   approvals: { gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
   approval: {
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -286,8 +360,8 @@ const styles = StyleSheet.create({
   approvalDetail: { color: colors.secondary, fontSize: 14, lineHeight: 20 },
   approvalPreview: { color: colors.ink, fontSize: 13, lineHeight: 20, backgroundColor: colors.bg, borderRadius: 8, padding: 8 },
   approvalActions: { flexDirection: "row", gap: 8 },
-  reject: { flex: 1, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#f2f3f5" },
+  reject: { flex: 1, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: viewColor("#f2f3f5", "raised") },
   rejectText: { color: colors.ink, fontWeight: "600" },
-  approve: { flex: 1, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent },
-  approveText: { color: "#fff", fontWeight: "600" },
-});
+  approve: { flex: 1, height: 36, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.action },
+  approveText: { color: colors.onAccent, fontWeight: "600" },
+}));

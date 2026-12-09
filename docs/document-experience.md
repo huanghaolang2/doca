@@ -18,9 +18,23 @@ The Documents page scrolls through recent visits below its sticky filters. The L
 
 In the [mobile workspace source](../specs/036-mobile-workspace/spec.md), Home uses the active server's name and logo, and the account menu uses the same avatar preferences as Web. Recent documents appear in one list. A title emoji followed by a space and text replaces the format icon in mobile resource lists, and library cards display the cover set on Web.
 
-Recent documents show the library name when the server exposes it, or the same library or personal label as Web. Next to the profile picture, **Open link** accepts a document URL from the current server and **Scan** reads document or sign-in QR codes. Share invitations require confirmation before the App accepts access. [Mobile document experience](../specs/038-mobile-document-experience/spec.md)
+Recent documents show the library name when the server exposes it, or the same library or personal label as Web. Next to the profile picture, **Open link** and **Scan** accept document, share and ticket links from the current server. Scan also reads sign-in codes. When a link requires invitation acceptance, the app shows a preview and asks for confirmation. [Mobile document experience](../specs/038-mobile-document-experience/spec.md)
 
-Files opens separate personal, shared, and system folders. Tap a file to preview it or open its actions menu to download, rename, move, or send it to trash as permitted. The add button creates a folder or uploads a file in the current location. A move changes the containing folder. AI files and document attachments in system folders are available for browsing and download.
+Use **New document** on Home for a personal document, **New library** in Libraries, or **New document** inside a library to create at its root. Library documents inherit access from their destination. Library managers and owners can rename the library and choose or remove its cover in **Library settings**. [Mobile creation and settings](../specs/043-mobile-resource-creation/spec.md)
+
+In a library, touch and hold a document row, then release near the top, middle, or bottom of a target row to place it before, inside, or after that document. Touch and hold the row in place and release to choose a destination by tapping. Use the button at the end of a row to expand or collapse its child documents. The server applies the same order and permissions on mobile and Web. Inherited access follows the new parent.
+
+The mobile AI assistant can use local attachments, Doca files and folders, document references, and personal skills. Open the writing assistant from a document to use it as context. The conversation shows AI questions, web sources, and outputs. Use conversation history to rename, archive, or delete a chat and open its files. Pending messages and drafts are held in the current app process. [Mobile workspace parity](../specs/046-mobile-workspace-parity/spec.md)
+
+Open **Sharing and permissions** using the document shield, library settings, or the shared folder header. A subfolder leads to the shared root's permissions. The native panel uses the same APIs as Web for visibility, individual and group invitations, member roles and sources, sharing links, and access requests. Open related tickets from the panel, all tickets from the account page, or an individual ticket from a notification. Group owners and administrators handle invitations sent to their groups under **Resource invitations** on the account page. [Permission controls](permission-inheritance.md#shared-permission-components)
+
+Files opens separate personal, shared, and system folders. Tap a file to preview it or open its actions menu to download, rename, move, copy, or send it to trash as permitted. In **Copy to…**, select a writable destination. AI files and document attachments in system folders are available for browsing and download.
+
+In a writable folder, use **Add** to choose multiple files or photos from the device. The folder shows each upload as it runs and reports files that failed. To save files from a folder, tap **Select files**, select individual rows or all matching files, then choose **Save to folder**. Android asks for a destination folder. On iOS, choose the destination in the system Files picker. Both save the original file contents. [Mobile folder transfers](../specs/050-mobile-folder-transfers/spec.md)
+
+Open the document's **More** menu to favorite or pin it, or select **Rename** if you can edit it. Home has **Favorites** and **Pinned** lists for the active account. The file preview and writable folder toolbar also offer **Rename**. Renaming a folder keeps its current parent and owner. Open **Tickets** on Home or in the account menu, then select **Waiting on me** to see pending requests and invitations you can act on. Notifications open the matching ticket, document, comment, knowledge book task, or plugin page. In **Profile**, choose an avatar from the photo library, Doca files, or the shared presets when the site allows editing it.
+
+**Web workspace** under **My account** or **More** opens the current site's compact Web interface with the App account. Site pages under **More** use the same workspace for knowledge books, public resources, groups, trash, and administration. A document's **More** menu opens that document in the compact workspace. Use **Open in browser** in the workspace header for operations that require a system browser. [Mobile and Web capabilities](../specs/048-mobile-web-capabilities/spec.md)
 
 ## Sharing and permissions
 
@@ -40,6 +54,8 @@ Links use `#/s/{token}` for signed-in preview and acceptance. The global link sw
 ## Move, copy, and trash
 
 Check destination and descendant permissions before moving, and confirm the authorization reset. Ownership transfer requires the owner. Copy creates an independent resource and content identity, rebinds assets, and excludes grants, comments, and undo history. Deletion enters trash; restoration respects deletion batches and parent state. Permanent deletion is an explicit authorized cleanup and does not mean deleting every shared storage object.
+
+Reordering or nesting within a library uses the arrange operation. Its version check protects the source change. Explicit grants and links stay attached to the document, and inherited access follows its destination.
 
 ## Routes and source
 

@@ -317,6 +317,71 @@
     "zh": "发行记录",
     "pages": [
       [
+        "releases/0.3.19",
+        "0.3.19 · AI tool schema fix",
+        "0.3.19 · AI 工具参数修复"
+      ],
+      [
+        "releases/0.3.18",
+        "0.3.18 · Dark editor, mobile, AI and Canvas SDK fixes",
+        "0.3.18 · 暗色、移动端、AI 和画布 SDK 修复",
+        true
+      ],
+      [
+        "releases/0.3.17",
+        "0.3.17 · Dark editor, mobile and AI fixes",
+        "0.3.17 · 文档暗色、移动端与 AI 修复",
+        true
+      ],
+      [
+        "releases/0.3.16",
+        "0.3.16 · Account and document dark mode",
+        "0.3.16 · 账号和文档深色模式",
+        true
+      ],
+      [
+        "releases/0.3.15",
+        "0.3.15 · Batch file transfers on mobile",
+        "0.3.15 · 手机文件批量上传和下载",
+        true
+      ],
+      [
+        "releases/0.3.14",
+        "0.3.14 · Mobile workspace and AI",
+        "0.3.14 · 手机工作台与 AI 助手",
+        true
+      ],
+      [
+        "releases/0.3.13",
+        "0.3.13 · Spreadsheet editing fixes",
+        "0.3.13 · 电子表格交互修复",
+        true
+      ],
+      [
+        "releases/0.3.12",
+        "0.3.12 · Mobile assistant and document ordering",
+        "0.3.12 · 手机助手与文档排序",
+        true
+      ],
+      [
+        "releases/0.3.11",
+        "0.3.11 · Native Linux installation and mobile permissions",
+        "0.3.11 · Linux 原生安装与手机权限",
+        true
+      ],
+      [
+        "releases/0.3.10",
+        "0.3.10 · Mobile document lists and assistant",
+        "0.3.10 · 手机文档列表与 AI 助手",
+        true
+      ],
+      [
+        "releases/0.3.9",
+        "0.3.9 · Mobile connection language",
+        "0.3.9 · 手机端连接与登录语言",
+        true
+      ],
+      [
         "releases/0.3.8",
         "0.3.8 · Mobile canvas, access and assistant",
         "0.3.8 · 手机画布、权限与助手"

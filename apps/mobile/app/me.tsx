@@ -1,11 +1,12 @@
+import { createThemedStyles, useMobileColors } from "../src/theme";
 import { localeLabel } from "@doca/i18n";
 import { Redirect, Stack, useRouter } from "expo-router";
-import { Bell, ChevronRight, Ellipsis, Languages, LogOut, ScanLine, Server, Settings, UserRound } from "lucide-react-native";
+import { Bell, ChevronRight, ClipboardList, Ellipsis, Globe, Languages, LogOut, ScanLine, Server, Settings, UserRound, Users } from "lucide-react-native";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, Text } from "react-native-paper";
 import { AccountAvatar, useAccountProfile } from "../src/account-avatar";
 import { useAuth } from "../src/auth";
-import { colors, LoadingState } from "../src/chrome";
+import { LoadingState } from "../src/chrome";
 import { useI18n } from "../src/locale";
 
 function MenuRow({
@@ -19,6 +20,8 @@ function MenuRow({
   Icon: typeof UserRound;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const colors = useMobileColors();
   return (
     <Pressable
       accessibilityRole="button"
@@ -36,6 +39,8 @@ function MenuRow({
 }
 
 export default function MyAccount() {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const router = useRouter();
   const { ready, session, signOut } = useAuth();
   const { t, locale } = useI18n();
@@ -57,13 +62,14 @@ export default function MyAccount() {
     <ScrollView contentInsetAdjustmentBehavior="automatic" style={styles.page} contentContainerStyle={styles.content}>
       <Stack.Screen options={{ title: t("mobile.me.title") }} />
       <View style={styles.panel}>
-        <View style={styles.identity}>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("account.profile")} style={({ pressed }) => [styles.identity, pressed && styles.pressed]} onPress={() => router.push("/account")}>
           <AccountAvatar profile={profile} session={session} size={48} />
           <View style={styles.rowCopy}>
             <Text style={styles.name}>{profile?.profileName || session.name}</Text>
-            <Text selectable style={styles.detail}>{session.origin}</Text>
+            <Text style={styles.detail}>{session.origin}</Text>
           </View>
-        </View>
+          <ChevronRight color={colors.secondary} size={16} />
+        </Pressable>
         <View style={styles.line} />
         <MenuRow
           label={t("mobile.me.backends")}
@@ -74,6 +80,10 @@ export default function MyAccount() {
       <View style={styles.panel}>
         <MenuRow label={t("shell.notifications")} Icon={Bell} onPress={() => router.push("/notifications")} />
         <View style={styles.line} />
+        <MenuRow label={t("ticket.all")} Icon={ClipboardList} onPress={() => router.push("/tickets")} />
+        <View style={styles.line} />
+        <MenuRow label={t("groups.resourceInvitations")} Icon={Users} onPress={() => router.push("/group-access")} />
+        <View style={styles.line} />
         <MenuRow
           label={t("settings.language")}
           detail={t(localeLabel[locale])}
@@ -82,7 +92,7 @@ export default function MyAccount() {
         />
       </View>
       <View style={styles.panel}>
-        <MenuRow label={t("account.profile")} Icon={UserRound} onPress={() => router.push("/account")} />
+        <MenuRow label={t("mobile.webWorkspace")} Icon={Globe} onPress={() => router.push("/web-workspace")} />
         <View style={styles.line} />
         <MenuRow label={t("mobile.me.settings")} Icon={Settings} onPress={() => router.push("/settings")} />
         <View style={styles.line} />
@@ -97,7 +107,7 @@ export default function MyAccount() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   page: { flex: 1, backgroundColor: colors.bg },
   content: { padding: 18, paddingBottom: 28, gap: 13 },
   panel: {
@@ -113,4 +123,4 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: 15, fontWeight: "600", color: colors.ink },
   detail: { color: colors.secondary, fontSize: 12 },
   pressed: { opacity: 0.65 },
-});
+}));

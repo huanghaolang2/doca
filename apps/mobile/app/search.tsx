@@ -1,3 +1,4 @@
+import { createThemedStyles, useMobileColors } from "../src/theme";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation, useRouter } from "expo-router";
 import { Search } from "lucide-react-native";
@@ -5,10 +6,11 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Text } from "react-native-paper";
 import { api, type Resource } from "../src/api";
-import { colors } from "../src/chrome";
+import { useAuth } from "../src/auth";
+
+import { DocumentRowMetadata } from "../src/document-row-metadata";
 import { useI18n } from "../src/locale";
 import { formatMessage, ResourceIcon, splitTitleIcon } from "../src/resource-icon";
-import { ResourceAccessTag } from "../src/resource-access-tag";
 
 type Mode = "keyword" | "ai";
 type SearchDocument = Resource & { summary?: string };
@@ -36,9 +38,11 @@ function openFile(router: ReturnType<typeof useRouter>, file: FileHit) {
     router.push({ pathname: "/document/[id]", params: { id: location.parentId, title: location.name || file.name } });
     return;
   }
-  const last = [...(location.navigation ?? [])].reverse().find((item) => item.id && item.id !== "root");
-  const rootFolderId = location.sharedRoot?.id ?? location.navigation?.find((item) => item.type === "folder")?.id;
-  const context = rootFolderId ? { rootFolderId } : {};
+  const trail = location.navigation?.filter((item) => item.id && item.id !== "root") ?? [];
+  const last = trail.at(-1);
+  const rootFolderId = location.sharedRoot?.id ?? trail.find((item) => item.type === "folder")?.id;
+  const container = trail.at(-2);
+  const context = { ...(rootFolderId ? { rootFolderId } : {}), ...(container?.type === "folder" && container.id ? { containerId: container.id } : {}) };
   if (last?.id) {
     const parentType = last.type === "system" || last.type === "document" ? last.type : "folder";
     router.push({ pathname: "/folder/[id]", params: { id: last.id, title: last.name || "文件夹", parentType, ...context } });
@@ -48,9 +52,12 @@ function openFile(router: ReturnType<typeof useRouter>, file: FileHit) {
 }
 
 export default function SearchScreen() {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const navigation = useNavigation();
   const router = useRouter();
   const { t } = useI18n();
+  const { session } = useAuth();
   const [draft, setDraft] = useState("");
   const [mode, setMode] = useState<Mode>("keyword");
   const [keyword, setKeyword] = useState("");
@@ -65,20 +72,18 @@ export default function SearchScreen() {
   }, [draft, mode]);
   const active = mode === "keyword" ? keyword : aiQuery;
   const results = useQuery({
-    queryKey: ["search", mode, active],
-    enabled: mode === "keyword" || !!aiQuery,
-    queryFn: async () => {
+    queryKey: ["search", session?.origin, mode, active],
+    enabled: !!session && (mode === "keyword" || !!aiQuery),
+    queryFn: async ({ signal }) => {
       const documents = await api<SearchPage>(
         `/search/documents?${new URLSearchParams({
           q: active,
           mode,
           scope: active ? "all" : "recent",
-        })}`,
+        })}`, { session, signal },
       );
       if (!active) return { documents: documents.items, files: [] as FileHit[], notice: documents.notice };
-      const [files] = await Promise.all([
-        api<{ items: FileHit[] }>(`/files/search?${new URLSearchParams({ q: active, limit: "30", mode })}`).catch(() => ({ items: [] as FileHit[] })),
-      ]);
+      const files = await api<{ items: FileHit[] }>(`/files/search?${new URLSearchParams({ q: active, limit: "30", mode })}`, { session, signal }).catch(() => ({ items: [] as FileHit[] }));
       return { documents: documents.items, files: files.items, notice: documents.notice };
     },
   });
@@ -139,25 +144,30 @@ export default function SearchScreen() {
         ) : null}
         {data?.documents.map((item) => {
           const { icon, text } = splitTitleIcon(item.title);
+          const library = item.kind === "library";
           return (
             <Pressable
               key={item.id}
               accessibilityRole="button"
               style={[styles.card, styles.document]}
               onPress={() =>
-                item.kind === "library"
+                library
                   ? router.push({ pathname: "/library/[id]", params: { id: item.id, title: item.title } })
                   : router.push({ pathname: "/document/[id]", params: { id: item.id, title: item.title, ...(mode === "keyword" && active ? { find: active } : {}) } })
               }
             >
               <ResourceIcon resource={item} icon={icon} />
               <View style={styles.documentCopy}>
-                <Text style={styles.cardTitle}>{text || t("shell.untitled")}</Text>
-                {item.kind === "document" ? <ResourceAccessTag state={item.access_state} /> : null}
-                <Text style={styles.cardMeta} numberOfLines={2}>
-                  {item.kind === "library" ? t("nav.libraries") : t(formatMessage[item.format])}
-                  {item.summary ? ` · ${item.summary}` : ""}
+                <Text style={styles.cardTitle} numberOfLines={library ? undefined : 1} ellipsizeMode="tail">
+                  {text || t("shell.untitled")}
                 </Text>
+                {library ? (
+                  <Text style={styles.cardMeta} numberOfLines={2}>
+                    {t("nav.libraries")}{item.summary ? ` · ${item.summary}` : ""}
+                  </Text>
+                ) : (
+                  <DocumentRowMetadata state={item.access_state} details={[t(formatMessage[item.format]), item.summary]} />
+                )}
               </View>
             </Pressable>
           );
@@ -172,13 +182,12 @@ export default function SearchScreen() {
           </Pressable>
         ))}
 
-
       </ScrollView>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors, viewColor) => ({
   page: { flex: 1, backgroundColor: colors.bg },
   document: { flexDirection: "row", alignItems: "center", gap: 10 },
   documentCopy: { flex: 1, minWidth: 0 },
@@ -189,7 +198,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 12,
     paddingLeft: 12,
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -203,7 +212,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 12,
     borderRadius: 14,
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
   },
@@ -217,7 +226,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
     marginBottom: 8,
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.lineSoft,
@@ -227,4 +236,4 @@ const styles = StyleSheet.create({
   },
   cardTitle: { color: colors.ink, fontSize: 15, fontWeight: "600" },
   cardMeta: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-});
+}));

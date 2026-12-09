@@ -30,10 +30,11 @@ import {
 import { pluginRouteScope } from "./plugin-route-scope.js";
 import { useDismissibleDetails } from "@web/shared/dismissible-details.js";
 
-import { navigationTitle, type MessageKey } from "@doca/i18n";
+import { navigationTitle, notificationMessageKey, type MessageKey } from "@doca/i18n";
 import { AIProvider } from "@web/features/ai/ai-context.js";
 import { publishNotificationUnread } from "@web/shared/notification-unread.js";
 import { useI18n } from "@web/shared/i18n.js";
+import { applyAppearance } from "@web/shared/appearance.js";
 import { AIDocumentLayout } from "@web/features/ai/ai-document-layout.js";
 import { LazyContent } from "@web/shared/components/lazy-content.js";
 import "@web/features/account/account-menu.css";
@@ -70,7 +71,7 @@ import { useCommentPages } from "@web/features/comments/use-comment-pages.js";
 import { realtime } from "@web/features/documents/realtime.js";
 import { UserBadge } from "@web/shared/components/user-badge.js";
 import { setCurrentUserId, UserMentionLinkStyles } from "@web/shared/components/user-mention.js";
-import { lazy, Suspense, useEffect, useLayoutEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
 import { desktopTabActive, desktopTabVisibilityEvent } from "@web/shared/desktop-tab-visibility.js";
 import { navigateToDefaultHome } from "@web/shared/navigation-layout.js";
 import { loadBootstrap } from "@web/shared/bootstrap.js";
@@ -104,7 +105,8 @@ import { Dashboard, GlobalSearch } from "@web/features/workspace/dashboard.js";
 import { Avatar, Profile, PersonalSettings } from "@web/features/account/profile.js";
 import { CoverDialog, ResourceActionDialog } from "@web/features/documents/uploads.js";
 import type { FileLocation } from "@web/features/files/files.js";
-import { MobileTicketRedeem, postMobileEditor } from "@web/features/mobile/ticket-redeem.js";
+import { postMobileEditor } from "@web/features/mobile/ticket-redeem.js";
+import { OpenNotification } from "@web/features/mobile/open-notification.js";
 import { SubscribeLibraryHost } from "@web/features/knowledge/subscribe-library.js";
 import {
   pluginMessage,
@@ -177,6 +179,8 @@ type ShareInvitation = {
   role: string;
 };
 export function App() {
+  const notification = /^#\/notifications\/open\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.exec(location.hash)?.[1];
+  if (notification) return <OpenNotification id={notification} />;
   return (
     <>
       <UserMentionLinkStyles />
@@ -517,8 +521,9 @@ function WorkspaceApp() {
     const timer = setTimeout(() => setRefresh((n) => n + 1), 1500);
     return () => clearTimeout(timer);
   }, [detail?.resource.id, detail?.resource.title]);
-  async function refreshMe() {
+  const refreshMe = useCallback(async () => {
     const account = bootstrapRef.current?.user?.id;
+    if (!account) return;
     const m = await api<Me>("/me");
     if (bootstrapRef.current?.user?.id !== account) return;
     if (m.user.id !== account) {
@@ -529,9 +534,15 @@ function WorkspaceApp() {
       setBootstrap(await loadBootstrap(true));
       return;
     }
-    setMe(m);
-    setBootstrap((b) => (b ? { ...b, user: m.user } : b));
-  }
+    setMe((previous) => previous?.user.id === m.user.id &&
+      previous.preferences.version > m.preferences.version ? previous : m);
+    setBootstrap((b) => {
+      if (!b?.user || b.user.id !== m.user.id) return b;
+      if (b.user.display_name === m.user.display_name && b.user.public_id === m.user.public_id && b.user.admin === m.user.admin)
+        return b;
+      return { ...b, user: m.user };
+    });
+  }, []);
   useEffect(() => {
     setCurrentUserId(bootstrap?.user?.id ?? null);
   }, [bootstrap?.user?.id]);
@@ -544,7 +555,7 @@ function WorkspaceApp() {
       void refreshMe().catch((e) => {
         if (!temporarilyUnavailable(e)) setError(e.message);
       });
-  }, [bootstrap?.user?.id, accountPage, bootstrapVerified, serviceUnavailable]);
+  }, [bootstrap?.user?.id, accountPage, bootstrapVerified, serviceUnavailable, refreshMe]);
   useEffect(() => {
     if (!bootstrap?.user) return;
     return realtime.retain();
@@ -553,6 +564,8 @@ function WorkspaceApp() {
     () =>
       realtime.subscribe((m) => {
         if (m.type === "policy.changed") setRefresh((n) => n + 1);
+        if (m.type === "preferences.changed" || m.type === "connected")
+          void refreshMe().catch(() => {});
         if (m.metadata && m.room) {
           const { lastEditorName, lastEditedAt, ...metadata } = m.metadata;
           setDetail((d) =>
@@ -567,8 +580,16 @@ function WorkspaceApp() {
           );
         }
       }),
-    [],
+    [refreshMe],
   );
+  useEffect(() => {
+    if (!bootstrap?.user?.id) return;
+    const resume = () => {
+      if (document.visibilityState === "visible") void refreshMe().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [bootstrap?.user?.id, refreshMe]);
   useEffect(() => {
     if (mobileShell) document.documentElement.dataset.editorShell = "mobile";
     else delete document.documentElement.dataset.editorShell;
@@ -585,10 +606,11 @@ function WorkspaceApp() {
     });
   }, [mobileShell, currentDetail?.resource.title, currentDetail?.resource.format]);
   useEffect(() => {
-    document.documentElement.dataset.theme = me?.preferences.theme ?? "light";
+    if (!me && (!bootstrapVerified || bootstrap?.user)) return;
+    applyAppearance(me?.preferences.theme ?? "light");
     document.documentElement.dataset.density =
       me?.preferences.density ?? "comfortable";
-  }, [me?.preferences]);
+  }, [me, bootstrapVerified, bootstrap?.user]);
   useEffect(() => {
     if (!bootstrap) return;
     void reloadLocale(bootstrap.defaultLocale, !!bootstrap.user);
@@ -1057,7 +1079,6 @@ function WorkspaceApp() {
       />
     );
   }
-  if (hash.startsWith("#/m/auth")) return <MobileTicketRedeem />;
   if (ticketsPage && !bootstrap.user)
     return (
       <main>
@@ -1496,11 +1517,13 @@ function WorkspaceApp() {
           {currentLibraryId && canManageLibrary && !workspaceOffline && (
             <nav>
               <a
-                className={librarySettingsPage ? "active" : ""}
+                className={`library-settings-nav${librarySettingsPage ? " active" : ""}`}
                 href={librarySettingsUrl(currentLibraryId)}
+                aria-label={t("nav.librarySettings")}
+                title={t("nav.librarySettings")}
               >
                 <Settings size={18} />
-                {t("nav.librarySettings")}
+                <span>{t("nav.librarySettings")}</span>
               </a>
 
             </nav>
@@ -2348,31 +2371,7 @@ function Notifications() {
           {error && <Feedback message={error} tone="error" />}
           {!data.items.length && <p>{t("shell.noNotifications")}</p>}
           {data.items.map((n) => {
-            const baseDescription = n.description ??
-              (
-                {
-                  "comment.created": t("notify.comment.created"),
-                  "knowledge_book.failed": t("notify.knowledgeBook.failed"),
-                  "knowledge_book.review": t("notify.knowledgeBook.review"),
-                  "knowledge_book.publication": t("notify.knowledgeBook.publication"),
-                  "comment.mentioned": t("notify.comment.mentioned"),
-                  "document.mentioned": t("notify.document.mentioned"),
-                  "favorite.added": t("notify.favorite.added"),
-                  "like.added": t("notify.like.added"),
-                  "resource.permissions_changed": t("notify.resource.permissions_changed"),
-                  "resource.invited": t("notify.resource.invited"),
-                  "access.requested": t("notify.access.requested"),
-                  "access.approved": t("notify.access.approved"),
-                  "access.rejected": t("notify.access.rejected"),
-                  "invitation.accepted": t("notify.invitation.accepted"),
-                  "invitation.rejected": t("notify.invitation.rejected"),
-                  "resource.transferred": t("notify.resource.transferred"),
-                  "ticket.updated": t("notify.ticket.updated"),
-                  "ticket.reminded": t("notify.ticket.reminded"),
-                  "access.cancelled": t("notify.access.cancelled"),
-                  "invitation.cancelled": t("notify.invitation.cancelled"),
-                } as Record<string, string>
-              )[n.type] ?? t("notify.fallback");
+            const baseDescription = n.description ?? t(notificationMessageKey(n.type));
             const grantedRole = n.grantedPermission?.role;
             const roleLabel = ({
               reader: t("role.reader"),

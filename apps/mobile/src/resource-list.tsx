@@ -1,8 +1,9 @@
+import { createThemedStyles, useMobileColors } from "./theme";
 import { FlashList } from "@shopify/flash-list";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
-import { BookOpen, ChevronRight, FileText } from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
 import { useCallback, type ReactNode } from "react";
 import { Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { Button, Text } from "react-native-paper";
@@ -10,11 +11,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, type Resource } from "./api";
 import { assetImageSource } from "./asset-image";
 import { useAuth } from "./auth";
-import { colors, EmptyState, LoadingState } from "./chrome";
+import { EmptyState, LoadingState } from "./chrome";
+import { DocumentRowMetadata } from "./document-row-metadata";
 import { relativeTime } from "./format";
 import { useI18n } from "./locale";
 import { usePull } from "./query-cache";
-import { ResourceAccessTag } from "./resource-access-tag";
 import { formatMessage, ResourceIcon, splitTitleIcon } from "./resource-icon";
 
 type ResourcePage = { items: Resource[]; nextCursor?: string | null };
@@ -29,6 +30,8 @@ export function ResourceList({
   empty: string;
   header?: ReactNode;
 }) {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const router = useRouter();
   const { session } = useAuth();
   const { locale, t } = useI18n();
@@ -124,8 +127,9 @@ export function ResourceList({
               </Pressable>
             );
           }
-          const inLibrary = !!(item.inLibrary || item.library_id);
-          const LocationIcon = inLibrary ? BookOpen : FileText;
+          const location = recent
+            ? item.libraryName ?? t(item.inLibrary || item.library_id ? "home.libraryDoc" : "home.personalDoc")
+            : null;
           return (
             <Pressable
               accessibilityRole="button"
@@ -134,19 +138,8 @@ export function ResourceList({
             >
               <ResourceIcon resource={item} icon={icon} />
               <View style={styles.copy}>
-                <Text style={styles.title} numberOfLines={2}>{title}</Text>
-                {recent ? (
-                  <View style={styles.location}>
-                    <LocationIcon color={colors.secondary} size={13} />
-                    <Text style={[styles.meta, styles.locationText]} numberOfLines={1}>
-                      {item.libraryName ?? t(inLibrary ? "home.libraryDoc" : "home.personalDoc")}
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.metadata}>
-                  <ResourceAccessTag state={item.access_state} />
-                  <Text style={styles.meta}>{t(formatMessage[item.format])}{updated ? ` · ${updated}` : ""}</Text>
-                </View>
+                <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">{title}</Text>
+                <DocumentRowMetadata state={item.access_state} details={[t(formatMessage[item.format]), updated, location]} />
               </View>
               <ChevronRight size={16} color={colors.secondary} />
             </Pressable>
@@ -157,7 +150,7 @@ export function ResourceList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   page: { flex: 1, backgroundColor: colors.bg },
   pressed: { opacity: 0.72 },
   row: {
@@ -165,12 +158,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line,
     flexDirection: "row", alignItems: "center", gap: 10,
   },
-  copy: { flex: 1, gap: 2 },
+  copy: { flex: 1, minWidth: 0, gap: 2 },
   title: { color: colors.ink, fontSize: 15, fontWeight: "600" },
   meta: { color: colors.secondary, fontSize: 12 },
-  metadata: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 5 },
-  location: { flexDirection: "row", alignItems: "center", gap: 4 },
-  locationText: { flexShrink: 1 },
   problem: { paddingHorizontal: 18, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 8 },
   libraryCard: {
     marginHorizontal: 18, marginTop: 14, borderRadius: 16, borderCurve: "continuous",
@@ -180,4 +170,4 @@ const styles = StyleSheet.create({
   coverScrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(16, 26, 44, 0.55)" },
   libraryTitle: { color: colors.onAccent, fontWeight: "700", fontSize: 21 },
   libraryFooter: { minHeight: 41, paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-});
+}));

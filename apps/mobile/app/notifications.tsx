@@ -1,4 +1,6 @@
-import { QueryClient, useInfiniteQuery } from "@tanstack/react-query";
+import { createThemedStyles, useMobileColors } from "../src/theme";
+import { notificationMessageKey } from "@doca/i18n";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Redirect, Stack, useFocusEffect, useRouter } from "expo-router";
 import { Bell, ChevronRight } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
@@ -6,27 +8,18 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { Button, Text } from "react-native-paper";
 import { api } from "../src/api";
 import { useAuth } from "../src/auth";
-import { colors, EmptyState, LoadingState } from "../src/chrome";
+import { EmptyState, LoadingState } from "../src/chrome";
 import { useI18n } from "../src/locale";
+import { mobileNotificationTarget, type NoticeReference } from "../src/notification-target";
 import type { Session } from "../src/session";
 
-type Notice = {
-  id: string;
+type Notice = NoticeReference & {
   title: string | null;
   description?: string;
   actorName?: string | null;
-  href?: string;
-  resource_id: string | null;
-  ticket_id?: string | null;
   read_at: string | null;
-  type: string;
 };
 type NoticePage = { items: Notice[]; unread: number; nextOffset: number | null };
-
-function documentTarget(item: Notice) {
-  if (item.href || item.ticket_id || item.type === "resource.invited" || item.type.startsWith("access.")) return null;
-  return item.resource_id;
-}
 
 export default function Notifications() {
   const { ready, session } = useAuth();
@@ -37,30 +30,48 @@ export default function Notifications() {
 }
 
 function NoticeList({ session }: { session: Session }) {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const { t } = useI18n();
   const router = useRouter();
-  // Keep notification data in this screen's memory rather than the app's disk query cache.
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }));
   const query = useInfiniteQuery({
     queryKey: ["notifications", session.origin],
+    gcTime: 0,
+    staleTime: 0,
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => api<NoticePage>(`/notifications?offset=${pageParam}`, { session, signal }),
     getNextPageParam: (page) => page.nextOffset ?? undefined,
-  }, client);
+  });
   const [busy, setBusy] = useState(false);
   const marking = useRef(false);
   const focused = useRef(false);
+  const refetch = query.refetch;
   useFocusEffect(useCallback(() => {
     focused.current = true;
+    void refetch({ cancelRefetch: false });
     return () => { focused.current = false; };
-  }, []));
+  }, [refetch]));
   const [error, setError] = useState("");
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
   const unread = query.data?.pages[0]?.unread ?? 0;
 
   function openNotice(item: Notice) {
-    const id = documentTarget(item);
-    if (id && focused.current) router.push({ pathname: "/document/[id]", params: { id, title: item.title ?? "" } });
+    if (!focused.current) return;
+    const target = mobileNotificationTarget(item, session.origin);
+    switch (target?.kind) {
+      case "ticket":
+        router.push({ pathname: "/tickets", params: target.id ? { ticketId: target.id } : {} });
+        break;
+      case "document":
+        router.push({
+          pathname: "/document/[id]",
+          params: { id: target.id, title: item.title ?? "", ...(target.find ? { find: target.find } : {}) },
+        });
+        break;
+      case "workspace":
+        router.push({ pathname: "/web-workspace", params: { path: target.path } });
+        break;
+    }
   }
 
   async function mark(item?: Notice) {
@@ -115,8 +126,8 @@ function NoticeList({ session }: { session: Session }) {
           <Button loading={query.isFetchingNextPage} onPress={() => void query.fetchNextPage()}>{t("navigation.more")}</Button>
         ) : null}
         renderItem={({ item }) => {
-          const linked = !!documentTarget(item);
-          const description = item.description || item.actorName;
+          const linked = !!mobileNotificationTarget(item, session.origin);
+          const description = item.description ?? [item.actorName, t(notificationMessageKey(item.type))].filter(Boolean).join(" · ");
           return (
             <Pressable
               accessibilityRole={linked || !item.read_at ? "button" : undefined}
@@ -126,7 +137,7 @@ function NoticeList({ session }: { session: Session }) {
             >
               <Bell size={19} color={item.read_at ? colors.secondary : colors.accent} />
               <View style={styles.copy}>
-                <Text style={styles.title}>{item.title || t("notify.fallback")}</Text>
+                <Text style={styles.title}>{item.title || t(item.ticket_id ? "shell.ticket" : "shell.unnamed")}</Text>
                 {description && description !== item.title ? <Text style={styles.muted}>{description}</Text> : null}
               </View>
               {linked ? <ChevronRight size={17} color={colors.secondary} /> : null}
@@ -138,7 +149,7 @@ function NoticeList({ session }: { session: Session }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   page: { flex: 1, backgroundColor: colors.bg },
   toolbar: { marginHorizontal: 16, alignItems: "center", gap: 10, flexDirection: "row", justifyContent: "space-between" },
   muted: { color: colors.secondary, fontSize: 13 },
@@ -148,4 +159,4 @@ const styles = StyleSheet.create({
   unread: { backgroundColor: colors.selected },
   copy: { flex: 1, gap: 3 },
   title: { color: colors.ink, fontWeight: "600" },
-});
+}));

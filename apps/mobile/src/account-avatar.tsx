@@ -1,20 +1,31 @@
+import { createThemedStyles, useMobileColors } from "./theme";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { UserRound } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { avatars } from "../../../packages/core/src/modules/identity/avatar-choices";
+import type { Appearance } from "../../../packages/core/src/shared/appearance";
 import { api } from "./api";
 import { assetImageSource } from "./asset-image";
 import { useAuth } from "./auth";
-import { colors } from "./chrome";
+
 import type { Session } from "./session";
 
-type Profile = {
+export type Profile = {
   profileName: string;
   avatarUrl?: string;
-  editable?: { displayName: boolean };
-  preferences: { avatar: string; avatar_asset_id: string | null; version: number };
+  editable: { displayName: boolean; avatar: boolean };
+  fields: { displayName: { enabled: boolean; required: boolean }; avatar: { enabled: boolean } };
+  preferences: {
+    avatar: string;
+    avatar_asset_id: string | null;
+    theme: Appearance;
+    density: "comfortable" | "compact";
+    default_sort: string;
+    sort_order: string;
+    version: number;
+  };
   user: { public_id?: string; display_name: string };
 };
 
@@ -28,20 +39,23 @@ export function useAccountProfile() {
 }
 
 export function AccountAvatar({
-  profile, session, size,
+  profile, session, size, preview,
 }: {
   profile?: Profile;
   session: Session | null;
   size: number;
+  preview?: { uri: string; headers?: Record<string, string> } | { preset: string };
 }) {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const [failedUri, setFailedUri] = useState<string>();
   const external = profile?.avatarUrl;
   const assetId = profile?.preferences.avatar_asset_id;
-  const source = external && /^https?:\/\//.test(external)
+  const source = preview ? ("uri" in preview ? preview : undefined) : external && /^https?:\/\//.test(external)
     ? { uri: external }
     : session && assetId ? assetImageSource(session, assetId) : undefined;
   const name = profile?.user.display_name || session?.name || "";
-  const avatar = profile?.preferences.avatar;
+  const avatar = preview && "preset" in preview ? preview.preset : profile?.preferences.avatar;
   const glyph = (avatar && Object.hasOwn(avatars, avatar) ? avatars[avatar] : undefined)
     ?? Array.from(name)[0];
   return (
@@ -62,7 +76,7 @@ export function AccountAvatar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
   avatar: { backgroundColor: colors.selected, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   glyph: { fontWeight: "700", color: colors.accent },
-});
+}));

@@ -14,6 +14,10 @@ Select **Choose from photos** to scan an image on the phone, including when came
 
 App 0.3.5 can confirm directly with a 0.3.6 server. App 0.3.6 uses the existing confirmation flow when the scan endpoint returns 404. [QR storage and upgrade](database-schema-evolution.md#qr-sign-in-scan-marker-036)
 
+## Open the Web workspace in Doca App
+
+From the signed-in app, a one-time ticket from `POST /api/v1/auth/webview-ticket` opens a document or the connected site's Web workspace. The ticket expires in 60 seconds. The same origin redeems it at `POST /api/v1/auth/webview` and issues the browser session cookie. The page then replaces the ticket address with the target route and starts the authenticated workspace in the same WebView page. Pages use the account's current Web permissions. The native session token stays in the app. **Open in browser** opens the regular page address in the system browser, which uses its own session.
+
 ## Boundary
 
 One Doca user can link several sign-in identities. Documents, permissions, avatars, and preferences always belong to a stable `users.id`. Accounts are not merged by email, display name, or phone. The person signs in to the original account and links the new identity on purpose.

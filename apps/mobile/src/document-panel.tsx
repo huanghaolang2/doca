@@ -1,18 +1,23 @@
-import type { MessageKey } from "@doca/i18n";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createThemedStyles, useMobileColors } from "./theme";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AccessSummary } from "./access-summary";
-import { api } from "./api";
+import { ranks, type Role } from "../../../packages/core/src/modules/access/roles";
+import { api, ApiError, isAccessDenied, type Resource } from "./api";
 import { useAuth } from "./auth";
-import { colors } from "./chrome";
+import { LoadingState } from "./chrome";
 import { relativeTime } from "./format";
 import { useI18n } from "./locale";
+import { useAccessOverview } from "./permissions/api";
+import { refreshResources } from "./library-data";
+import { FormButton, FormFeedback, ResourceForm } from "./resource-forms";
+import type { Session } from "./session";
 
-type Tab = "info" | "history" | "access";
+type Tab = "info" | "history";
 type InfoTab = "stats" | "visits" | "audit";
+type DocumentDetail = { resource: Resource; favorite: boolean; pinned: boolean };
 type Stats = {
   title: string;
   createdAt: string;
@@ -35,43 +40,17 @@ type VersionPreview = {
   canRestore?: boolean;
   surface?: unknown;
 };
-type Member = {
-  id: string;
-  display_name: string;
-  role: string;
-  directRole: string | null;
-  canAdjust: boolean;
-  includeDescendants: boolean;
-};
-type Overview = {
-  rank: number;
-  role: string;
-  authzRevision: number;
-  effectiveVisibility: "invited" | "requestable" | "authenticated" | "public";
-  effectiveRequestsEnabled: boolean;
-  inheritedFields: string[];
-  canManage: boolean;
-  isOwner: boolean;
-  members: Member[];
-};
-type Person = { id: string; display_name: string; public_id?: string };
-
-const roles = ["reader", "commenter", "editor", "manager"] as const;
-const roleLabel: Record<string, MessageKey> = {
-  none: "role.none",
-  reader: "role.reader",
-  commenter: "role.commenter",
-  editor: "role.editor",
-  manager: "role.manager",
-  owner: "role.owner",
-};
-const visibilityLabel = {
-  invited: "permissionsUi.privateHelp",
-  requestable: "permissionsUi.privateHelp",
-  authenticated: "policy.authenticated",
-  public: "policy.public",
-} as const;
 const widthLabel: Record<string, string> = { a4: "A4", a3: "A3", fluid: "全宽" };
+
+function documentDetailOptions(session: Session | null, id: string) {
+  return queryOptions({
+    queryKey: ["document-detail", session?.origin, id, session?.token],
+    enabled: !!session,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: ({ signal }) => api<DocumentDetail>(`/resources/${encodeURIComponent(id)}`, { session, signal }),
+  });
+}
 
 function eventLabel(action: string) {
   const labels: Record<string, string> = {
@@ -100,46 +79,50 @@ function eventLabel(action: string) {
   return labels[action] ?? action;
 }
 
-export function DocumentPanel({ id, initialTab, close }: { id: string; initialTab: Tab; close: () => void }) {
+export function DocumentPanel({ id, close, onRename, openWorkspace }: {
+  id: string;
+  close: () => void;
+  onRename: (title: string) => void;
+  openWorkspace: () => void;
+}) {
+  const styles = useStyles();
+  const colors = useMobileColors();
   const insets = useSafeAreaInsets();
-  const client = useQueryClient();
   const { session } = useAuth();
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [renaming, setRenaming] = useState(false);
+  const [tab, setTab] = useState<Tab>("info");
   const [infoTab, setInfoTab] = useState<InfoTab>("stats");
   const [preview, setPreview] = useState<VersionPreview | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [query, setQuery] = useState("");
-  const [people, setPeople] = useState<Person[]>([]);
-  const [inviteRole, setInviteRole] = useState<(typeof roles)[number]>("reader");
-  const access = useQuery({
-    queryKey: ["permission-overview", session?.origin, id],
-    enabled: !!session && !!id,
-    staleTime: 0,
-    queryFn: ({ signal }) => api<Overview>(`/resources/${id}/permission-overview`, { session, signal }),
+  const client = useQueryClient();
+  const detailOptions = documentDetailOptions(session, id);
+  const detail = useQuery(detailOptions);
+  const document = detail.data;
+  const reaction = useMutation({
+    mutationFn: (body: { kind: "favorite" | "pin"; enabled: boolean }) =>
+      api(`/resources/${encodeURIComponent(id)}/reaction`, { session, method: "PUT", body }),
+    onSuccess: (_, { kind, enabled }) => {
+      client.setQueryData(detailOptions.queryKey, (current) => current && {
+        ...current, [kind === "pin" ? "pinned" : "favorite"]: enabled,
+      });
+      if (session) void refreshResources(client, session.origin);
+    },
+    onError: (error) => isAccessDenied(error) ? detail.refetch() : undefined,
   });
-  const rank = access.data?.rank ?? 0;
+  const access = useAccessOverview({ kind: "document", id });
+  const rank = access.data?.type === "resource" ? access.data.data.rank : 0;
   const info = useQuery({
-    queryKey: ["document-info", id, infoTab],
+    queryKey: ["document-info", session?.origin, id, infoTab],
     enabled: tab === "info" && (infoTab === "stats" || rank >= 4),
     queryFn: () => api<Stats | RecordPage>(`/resources/${id}/info?tab=${infoTab}`),
   });
   const history = useQuery({
-    queryKey: ["document-versions", id],
+    queryKey: ["document-versions", session?.origin, id],
     enabled: tab === "history",
     queryFn: () => api<RecordPage>(`/resources/${id}/versions`),
   });
-
-  async function reloadAccess() {
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ["permission-overview", session?.origin, id] }),
-      client.invalidateQueries({ queryKey: ["resources", session?.origin] }),
-      client.invalidateQueries({ queryKey: ["library-tree", session?.origin] }),
-    ]);
-  }
-
-  const roleName = (role: string) => roleLabel[role] ? t(roleLabel[role]) : role;
 
   async function saveSnapshot() {
     setBusy(true);
@@ -184,56 +167,33 @@ export function DocumentPanel({ id, initialTab, close }: { id: string; initialTa
     }
   }
 
-  async function setRole(userId: string, role: string | null, includeDescendants: boolean) {
-    if (!access.data) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      await api(`/resources/${id}/members/${userId}`, {
-        method: "PUT",
-        body: { revision: access.data.authzRevision, role, includeDescendants },
-      });
-      await reloadAccess();
-      setNotice(role ? "权限已更新" : "已移除协作者");
-    } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : "无法更新权限");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function lookup() {
-    const text = query.trim();
-    if (text.length < 2) {
-      setPeople([]);
-      return;
-    }
-    try {
-      const result = await api<{ items: Person[] }>(`/users/lookup?q=${encodeURIComponent(text)}`);
-      setPeople(result.items);
-      setNotice(result.items.length ? "" : "没有找到用户");
-    } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : "查找失败");
-    }
-  }
-
   const stats = infoTab === "stats" ? (info.data as Stats | undefined) : undefined;
   const records = infoTab === "stats" ? undefined : (info.data as RecordPage | undefined);
   const previewText = preview?.markdown || preview?.text || "";
 
+  const back = () => renaming ? setRenaming(false) : close();
+
   return (
-    <Modal animationType="slide" onRequestClose={close}>
+    <Modal animationType="slide" onRequestClose={back}>
       <View style={[styles.page, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 }]}>
         <View style={styles.header}>
-          <Text style={styles.title}>{tab === "access" ? t("sharingUi.title") : t("mobile.screen.document")}</Text>
-          <Button onPress={close}>{t("dialog.close")}</Button>
+          <Text accessibilityRole="header" style={styles.title}>{t(renaming ? "shell.rename" : "mobile.screen.document")}</Text>
+          <Button onPress={back}>{t(renaming ? "common.cancel" : "dialog.close")}</Button>
+        </View>
+        {renaming ? (
+          <DocumentRename id={id} saved={(title) => { onRename(title); close(); }} />
+        ) : <>
+        <View style={styles.tabs}>
+          {rank >= ranks.editor && !isAccessDenied(access.error) ? (
+            <FormButton mode="outlined" icon="pencil" accessibilityLabel={t("shell.rename")} onPress={() => setRenaming(true)}>{t("shell.rename")}</FormButton>
+          ) : null}
+          <FormButton icon="web" accessibilityLabel={t("mobile.webWorkspace")} onPress={openWorkspace}>{t("mobile.webWorkspace")}</FormButton>
         </View>
         <View style={styles.tabs}>
           {(
             [
-              ["info", "信息"],
+              ["info", t("doc.info")],
               ["history", t("doc.history")],
-              ["access", t("resourceAccess.column")],
             ] as const
           ).map(([key, label]) => (
             <Pressable key={key} onPress={() => setTab(key)} style={[styles.chip, tab === key && styles.chipActive]}>
@@ -243,6 +203,26 @@ export function DocumentPanel({ id, initialTab, close }: { id: string; initialTa
         </View>
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
         <ScrollView contentContainerStyle={styles.body}>
+          {document && !isAccessDenied(detail.error) ? (
+            <View style={styles.tabs}>
+              <FormButton
+                icon={document.favorite ? "star" : "star-outline"}
+                accessibilityLabel={t(document.favorite ? "doc.unfavorite" : "doc.favorite")}
+                accessibilityState={{ selected: document.favorite }}
+                disabled={reaction.isPending}
+                onPress={() => reaction.mutate({ kind: "favorite", enabled: !document.favorite })}
+              >{t(document.favorite ? "doc.unfavorite" : "doc.favorite")}</FormButton>
+              <FormButton
+                icon={document.pinned ? "pin-off-outline" : "pin-outline"}
+                accessibilityLabel={t(document.pinned ? "nav.unpin" : "nav.pin")}
+                accessibilityState={{ selected: document.pinned }}
+                disabled={reaction.isPending}
+                onPress={() => reaction.mutate({ kind: "pin", enabled: !document.pinned })}
+              >{t(document.pinned ? "nav.unpin" : "nav.pin")}</FormButton>
+            </View>
+          ) : null}
+          <FormFeedback error={reaction.error ?? detail.error} />
+          {detail.isError ? <FormButton onPress={() => void detail.refetch()}>{t("shell.retry")}</FormButton> : null}
           {tab === "info" ? (
             <>
               <View style={styles.tabs}>
@@ -332,92 +312,69 @@ export function DocumentPanel({ id, initialTab, close }: { id: string; initialTa
               </>
             )
           ) : null}
-          {tab === "access" ? (
-            <>
-              {access.isLoading ? <Text style={styles.muted}>{t("common.loading")}</Text> : null}
-              {access.isError ? (
-                <View>
-                  <Text style={styles.notice}>{access.error.message}</Text>
-                  <Button onPress={() => void access.refetch()}>{t("shell.retry")}</Button>
-                </View>
-              ) : null}
-              {access.data ? (
-                <>
-                  <AccessSummary
-                    role={roleName(access.data.role)}
-                    scope={t(visibilityLabel[access.data.effectiveVisibility])}
-                    note={[
-                      access.data.inheritedFields.includes("visibility") ? t("permissionsUi.inherited") : "",
-                      access.data.effectiveVisibility === "requestable" && access.data.effectiveRequestsEnabled ? t("policy.requestable") : "",
-                    ].filter(Boolean).join(" · ")}
-                  />
-                  {access.data.members.length ? <Text style={styles.heading}>{t("permissionsUi.collaborators")}</Text> : null}
-                  {access.data.members.map((member) => (
-                    <View key={member.id} style={styles.row}>
-                      <Text style={styles.rowTitle}>{member.display_name}</Text>
-                      <Text style={styles.muted}>{roleName(member.role)}{member.includeDescendants ? ` · ${t("role.scope.descendants")}` : ""}</Text>
-                      {member.canAdjust ? (
-                        <View style={styles.tabs}>
-                          {roles
-                            .filter((role) => role !== "manager" || access.data?.isOwner)
-                            .map((role) => (
-                              <Pressable
-                                key={role}
-                                disabled={busy}
-                                onPress={() => void setRole(member.id, role, member.includeDescendants)}
-                                style={[styles.chip, member.directRole === role && styles.chipActive]}
-                              >
-                                <Text style={styles.chipText}>{roleName(role)}</Text>
-                              </Pressable>
-                            ))}
-                          <Pressable disabled={busy} onPress={() => void setRole(member.id, null, member.includeDescendants)}>
-                            <Text style={styles.remove}>移除</Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-                  ))}
-                  {access.data.canManage ? (
-                    <>
-                      <Text style={styles.heading}>邀请协作者</Text>
-                      <TextInput mode="outlined" label="姓名或账号" value={query} onChangeText={setQuery} onSubmitEditing={() => void lookup()} />
-                      <View style={styles.tabs}>
-                        {roles
-                          .filter((role) => role !== "manager" || access.data.isOwner)
-                          .map((role) => (
-                            <Pressable key={role} onPress={() => setInviteRole(role)} style={[styles.chip, inviteRole === role && styles.chipActive]}>
-                            <Text style={styles.chipText}>{roleName(role)}</Text>
-                            </Pressable>
-                          ))}
-                      </View>
-                      <Button mode="contained-tonal" onPress={() => void lookup()}>
-                        查找
-                      </Button>
-                      {people.map((person) => (
-                        <Pressable key={person.id} style={styles.row} disabled={busy} onPress={() => void setRole(person.id, inviteRole, true)}>
-                          <Text style={styles.rowTitle}>{person.display_name}</Text>
-                          <Text style={styles.muted}>{person.public_id || "邀请"}</Text>
-                        </Pressable>
-                      ))}
-                    </>
-                  ) : null}
-                </>
-              ) : null}
-            </>
-          ) : null}
         </ScrollView>
+        </>}
       </View>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
+function DocumentRename({ id, saved }: { id: string; saved: (title: string) => void }) {
+  const { session } = useAuth();
+  const { t } = useI18n();
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<string>();
+  const path = `/resources/${encodeURIComponent(id)}`;
+  const query = useQuery(documentDetailOptions(session, id));
+  const save = useMutation({
+    mutationFn: ({ title, version }: { title: string; version: number }) =>
+      api(path, { session, method: "PATCH", body: { title, version } }),
+    onSuccess: (_, { title }) => {
+      if (!session) return;
+      saved(title);
+      void refreshResources(client, session.origin, query.data?.resource.library_id ?? undefined);
+      for (const area of ["document-info", "access", "files", "search", "tickets"]) {
+        void client.invalidateQueries({ queryKey: [area, session.origin] });
+      }
+    },
+    onError: (error) => error instanceof ApiError && [403, 404, 409].includes(error.status) ? query.refetch() : undefined,
+  });
+  if (query.isPending) return <LoadingState label={t("common.loading")} />;
+  const resource = query.data?.resource;
+  const value = draft ?? resource?.title ?? "";
+  const title = value.trim();
+  const allowed = resource?.kind === "document" && ranks[resource.role as Role] >= ranks.editor && !isAccessDenied(query.error);
+  const disabled = !allowed || query.isFetching || query.isError || save.isPending || !title || title === resource.title;
+  const submit = () => { if (!disabled) save.mutate({ title, version: resource.version }); };
+  return (
+    <ResourceForm>
+      {allowed ? <TextInput
+        mode="outlined"
+        label={t("shell.name")}
+        accessibilityLabel={t("shell.name")}
+        value={value}
+        maxLength={160}
+        autoFocus
+        selectTextOnFocus
+        editable={!save.isPending}
+        returnKeyType="done"
+        onChangeText={setDraft}
+        onSubmitEditing={submit}
+      /> : null}
+      {allowed ? <FormButton mode="contained" loading={save.isPending} disabled={disabled} onPress={submit}>{t("common.confirm")}</FormButton> : null}
+      <FormFeedback error={save.error ?? query.error} notice={!allowed && !query.error ? t("role.none") : undefined} />
+      {query.isError ? <FormButton onPress={() => void query.refetch()}>{t("shell.retry")}</FormButton> : null}
+    </ResourceForm>
+  );
+}
+
+const useStyles = createThemedStyles((colors, viewColor) => ({
   page: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 16 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   title: { color: colors.ink, fontSize: 20, fontWeight: "600" },
   tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
   chip: {
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -435,7 +392,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   stat: {
     width: "47%",
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -443,7 +400,7 @@ const styles = StyleSheet.create({
   },
   statValue: { color: colors.ink, fontSize: 22, fontWeight: "600" },
   row: {
-    backgroundColor: "#fff",
+    backgroundColor: viewColor("#fff", "card"),
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
@@ -452,5 +409,4 @@ const styles = StyleSheet.create({
   },
   rowTitle: { color: colors.ink, fontSize: 15, fontWeight: "600" },
   snapshot: { color: colors.ink, fontSize: 15, lineHeight: 22 },
-  remove: { color: colors.danger, fontSize: 13, paddingVertical: 6 },
-});
+}));
