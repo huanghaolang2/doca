@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-COMPOSE := node infra/deploy/compose.mjs
+COMPOSE := bash infra/deploy/compose.sh
 ifeq ($(wildcard infra/env/.env),)
 DEPLOY_ENV ?= local
 endif

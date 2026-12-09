@@ -1,6 +1,6 @@
 # 公司版单机生产部署
 
-在包含本次公司版源码及部署文件的 Git checkout 根目录执行。宿主机需有 Git、Make、Node.js 22 或更新版本、Docker Engine、BuildKit 与 Docker Compose v2.24.4 或更新版本。构建时需能访问 Dockerfile 指定的镜像和包仓库。准备正式域名、TLS 证书及宿主机反向代理。
+在包含本次公司版源码及部署文件的 Git checkout 根目录执行。宿主机需有 Git、Make、Docker Engine、BuildKit 与 Docker Compose v2.24.4 或更新版本。部署脚本使用只读、断网的临时 node:22-bookworm-slim 容器解析配置，首次需能拉取该镜像。服务器无需安装 Node.js 或 pnpm。构建时需能访问 Dockerfile 指定的镜像和包仓库。准备正式域名、TLS 证书及宿主机反向代理。
 
 ## 一次性配置
 
@@ -56,7 +56,7 @@ make restart
 make status
 ```
 
-restart 只使用本次 Git 修订对应的本地公司镜像，等待健康检查。通过正式域名访问 /health。新库先用 `node infra/deploy/compose.mjs exec doca bash docker/admin.sh bootstrap` 初始化管理员，再按[认证说明](../../docs/authentication.md)配置公司 OIDC 的 issuer、client ID、凭据、允许来源及平台权限。已有库核对现有提供方，在公司身份平台登记管理界面显示的完整正式回调地址（含原提供方 UUID）。
+restart 只使用本次 Git 修订对应的本地公司镜像，等待健康检查。通过正式域名访问 /health。新库先用 `bash infra/deploy/compose.sh exec doca bash docker/admin.sh bootstrap` 初始化管理员，再按[认证说明](../../docs/authentication.md)配置公司 OIDC 的 issuer、client ID、凭据、允许来源及平台权限。已有库核对现有提供方，在公司身份平台登记管理界面显示的完整正式回调地址（含原提供方 UUID）。
 
 使用测试账号从正式入口完成 OIDC 登录、文档保存与双人协作、附件上传下载；接旧库时另抽查一份历史附件。重启后复核同一文档。失败用 make logs 定位，妥善保管日志和凭据。
 

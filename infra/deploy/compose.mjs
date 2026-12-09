@@ -1,5 +1,4 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
@@ -133,14 +132,10 @@ function composeEnv(directory, envName, appEnv) {
   const dataVolume = rawDataDir
     ? resolvePath(fileURLToPath(root), rawDataDir)
     : "";
-  if (dataVolume) {
-    mkdirSync(dataVolume, { recursive: true });
-  }
 
   const fromDatabase = (name) =>
     `postgresql://${encodeURIComponent(config.POSTGRES_USER)}:${encodeURIComponent(config.POSTGRES_PASSWORD)}@${host}:${port}/${encodeURIComponent(name)}`;
   return {
-    ...process.env,
     ...(envName === "prod" && config.DOCA_PLUGIN_DATABASE_URL ? { DOCA_PLUGIN_DATABASE_URL: config.DOCA_PLUGIN_DATABASE_URL } : {}),
     DOCA_CREDENTIAL_MASTER_KEY: config.DOCA_CREDENTIAL_MASTER_KEY,
     DOCA_DATABASE_URL: fromDatabase(config.POSTGRES_DB),
@@ -153,31 +148,23 @@ function composeEnv(directory, envName, appEnv) {
 
 try {
   const args = process.argv.slice(2);
+  if (args.shift() !== "--emit-config" || process.stdout.isTTY) {
+    throw new Error("Run bash infra/deploy/compose.sh instead");
+  }
   const envName = selectEnvironment(args);
   const directory = `infra/env/${envName}`;
   const appEnv = readEnv(`${directory}/doca.${envName}.env`);
   const servicePort = readPort(appEnv.PORT, "PORT");
   const dockerPort = readPort(appEnv.DOCKER_PORT, "DOCKER_PORT");
-  if (args[0] === "validate") {
-    composeEnv(directory, envName, appEnv);
-    process.stdout.write("Configuration valid\n");
-  } else {
-    const overrideFile = `compose.${envName}.yaml`;
-    const composeFiles = [
-      "-f",
-      "compose.yaml",
-      ...(existsSync(new URL(overrideFile, root)) ? ["-f", overrideFile] : []),
-    ];
-    const result = spawnSync("docker", [
-      "compose", "--env-file", `${directory}/doca.${envName}.env`, ...composeFiles,
-      ...args,
-    ], {
-      cwd: fileURLToPath(root),
-      env: { ...composeEnv(directory, envName, appEnv), DOCA_PORT: servicePort, DOCA_DOCKER_PORT: dockerPort },
-      stdio: "inherit",
-    });
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
+  const settings = {
+    ...composeEnv(directory, envName, appEnv),
+    DOCA_PORT: servicePort,
+    DOCA_DOCKER_PORT: dockerPort,
+    DEPLOY_ENV: envName,
+  };
+  // NUL framing preserves spaces, quotes, dollar signs and embedded newlines.
+  for (const [name, value] of Object.entries(settings)) {
+    process.stdout.write(`${name}=${value}\0`);
   }
 } catch (error) {
   console.error(error.message);
