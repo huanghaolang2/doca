@@ -16,7 +16,7 @@
 
 ```text
 infra/
-  deploy/                  部署手册、变量清单与 Compose 启动脚本（compose.mjs）
+  deploy/                  部署手册与变量清单
   env/
     .env.example           DEPLOY_ENV=local 选择模板
     local/
@@ -31,7 +31,7 @@ infra/
 
 1. 从 [环境选择模板](../env/.env.example) 初始化 `infra/env/.env`（`DEPLOY_ENV=local`）。
 2. 核对 [doca.local.env](../env/local/doca.local.env) 中的端口、`DATA_DIR`（宿主机挂载到 `/data` 的目录）、`DOCA_ORIGIN` 与 `DOCA_FILE_STORE_ID`。
-3. 从 [凭据模板](../env/local/password.local.env.example) 初始化 `infra/env/local/password.local.env`（权限 `0600`），填入 PostgreSQL 账号密码、主密钥 `DOCA_CREDENTIAL_MASTER_KEY` 及腾讯云 COS 凭据（`OBJECT_STORAGE_*`）。
+3. 从 [凭据模板](../env/local/password.local.env.example) 初始化 `infra/env/local/password.local.env`（权限 `0600`），填入 主库和 Webhook 库连接串、原主密钥及含 COS 配置的 `DOCA_FILE_STORES_JSON`。
 
 ## 校验、构建与启动
 
